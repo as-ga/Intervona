@@ -137,10 +137,6 @@ async def _guarded(coro, *, label: str, timeout: float):
         return None
 
 
-async def _maybe_distill_skill(session_id: str, deps: Deps) -> None:
-    return
-
-
 # Per-session scoring locks. Scoring is triggered from the API process (both the
 # worker's shutdown POST /api/score and a report page opening land here), so an
 # in-process lock serializes the common concurrent case and prevents two runs of
@@ -183,7 +179,7 @@ async def _run_score_locked(req: ScoreRequest, deps: Deps) -> ScoreCard:
             "post: session %s already scored; returning persisted card", req.session_id)
         return view.scorecard
 
-    ctx = await deps.repo.load_context(req.session_id)
+    ctx = view.context if view else None
     if ctx is None:
         # No context to score. Returning (rather than persisting) is correct for
         # both an unknown session (nothing to write) and a prep-errored session
@@ -254,9 +250,5 @@ async def _run_score_locked(req: ScoreRequest, deps: Deps) -> ScoreCard:
             {"overall": scorecard.overall_score,
                 "competencies": len(scorecard.competency_scores)},
         )
-
-        # Closed-loop (WP-10): propose a reusable playbook delta. Off by default,
-        # best-effort, and fully guarded so it can never affect the returned card.
-        await _maybe_distill_skill(req.session_id, deps)
 
         return scorecard

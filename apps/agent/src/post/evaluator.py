@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 
 from core.logging import get_logger
 from shared_models import CompetencyScore, MasteryLevel
+
 from .prompts import evaluate_answer_prompts
 
 if TYPE_CHECKING:
