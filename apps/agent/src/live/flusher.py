@@ -25,6 +25,7 @@ from core.logging import get_logger
 
 if TYPE_CHECKING:
     from shared_models import InterviewContext
+
     from .state import InterviewUserdata
 
 log = get_logger(__name__)
