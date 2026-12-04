@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from core.logging import get_logger
+
 from .base import SearchAdapter, SearchResult
 from .mock import MockSearch
 

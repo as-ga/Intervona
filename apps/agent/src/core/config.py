@@ -74,7 +74,7 @@ class Settings(BaseSettings):
     # model as prep", so the local path behaves exactly as before until you opt
     # in. Override: OLLAMA_MODEL_LIVE.
     ollama_model_live: str = "qwen3:1.7b"
-    whisper_base_url: str = "http://localhost:8000/v1"
+    whisper_base_url: str = "http://localhost:8001/v1"
     # `base` (multilingual), NOT `small`. Measured on an M5 Pro with the LLM
     # generating concurrently — the condition that actually holds mid-interview,
     # since the next utterance is transcribed while the agent is still replying:
@@ -219,11 +219,6 @@ class Settings(BaseSettings):
     # or error the stage degrades to a valid fallback instead of failing the
     # whole scorecard. See post/__init__.py.
     score_stage_timeout_sec: float = 300.0
-    # Closed-loop skill distiller: when enabled, a scored interview
-    # proposes a playbook delta into the review queue. OFF by default so tests
-    # and local runs don't write drafts; enable in production via env.
-    enable_skill_distiller: bool = False
-
     # --- local tracing ------------------------------------------------------
     # Local trace files are the default "easy tracking" tool: every prep/score/
     # live run appends spans to TRACE_DIR/<trace_id>.jsonl, readable offline via

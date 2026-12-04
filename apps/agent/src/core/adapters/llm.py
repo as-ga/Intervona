@@ -13,6 +13,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from core.logging import get_logger
+
 from .base import LLMAdapter
 from .mock import MockLLM
 
@@ -156,6 +157,9 @@ class OpenAILLM:
         model: str,
         timeout_sec: float = _DEFAULT_TIMEOUT_SEC,
         base_url: str | None = None,
+        *,
+        max_tokens: int | None = None,
+        ollama_options: bool = False,
     ) -> None:
         # No default model — see GeminiLLM.__init__; Settings.openai_model is
         # the single source of truth.
@@ -163,6 +167,8 @@ class OpenAILLM:
         self._model = model
         self._timeout = timeout_sec
         self._base_url = base_url
+        self._max_tokens = max_tokens
+        self._ollama_options = ollama_options
 
     def _client(self) -> Any:
         try:
@@ -173,39 +179,40 @@ class OpenAILLM:
             ) from exc
         return AsyncOpenAI(api_key=self._api_key, base_url=self._base_url)
 
-    async def complete_text(self, *, system: str, user: str) -> str:
-        client = self._client()
-        resp = await asyncio.wait_for(
-            client.chat.completions.create(
-                model=self._model,
-                messages=[
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": user},
-                ],
-            ),
-            timeout=self._timeout,
-        )
+    async def _complete(self, system: str, user: str, response_format: Any = None) -> str:
+        options = {}
+        if response_format:
+            options["response_format"] = response_format
+        if self._max_tokens:
+            options["max_tokens"] = self._max_tokens
+        if self._ollama_options:
+            options["reasoning_effort"] = "none"
+        async with self._client() as client:
+            resp = await asyncio.wait_for(
+                client.chat.completions.create(
+                    model=self._model,
+                    messages=[
+                        {"role": "system", "content": system},
+                        {"role": "user", "content": user},
+                    ],
+                    **options,
+                ),
+                timeout=self._timeout,
+            )
         return resp.choices[0].message.content or ""
 
+    async def complete_text(self, *, system: str, user: str) -> str:
+        return await self._complete(system, user)
+
     async def complete_json(self, *, system: str, user: str, schema: type) -> Any:
-        # JSON mode + schema-in-prompt, NOT strict structured outputs: OpenAI's
-        # strict mode rejects free-form maps (additionalProperties) like our
-        # ``LocalizedText = dict[str, str]``, which would silently break the
-        # question planner (every plan falling back to mock). Same pattern as
-        # the Gemini adapter; Pydantic validates the result either way.
-        client = self._client()
-        resp = await asyncio.wait_for(
-            client.chat.completions.create(
-                model=self._model,
-                messages=[
-                    {"role": "system", "content": _schema_prompt(system, schema)},
-                    {"role": "user", "content": user},
-                ],
-                response_format={"type": "json_object"},
-            ),
-            timeout=self._timeout,
-        )
-        return schema.model_validate(_loads_json(resp.choices[0].message.content or "{}"))
+        response_format = {"type": "json_object"}
+        if self._ollama_options:
+            response_format = {
+                "type": "json_schema",
+                "json_schema": {"name": schema.__name__, "schema": schema.model_json_schema()},
+            }
+        raw = await self._complete(_schema_prompt(system, schema), user, response_format)
+        return schema.model_validate(_loads_json(raw))
 
 
 class OllamaLLM(OpenAILLM):
@@ -233,7 +240,7 @@ class OllamaLLM(OpenAILLM):
     async def complete_json(self, *, system: str, user: str, schema: type) -> Any:
         try:
             return await super().complete_json(system=system, user=user, schema=schema)
-        except Exception as exc:  # noqa: BLE001 - any parse/validation miss earns one retry
+        except ValueError as exc:
             log.warning("OllamaLLM: unparseable JSON (%s); retrying once.", exc)
             return await super().complete_json(
                 system=f"{system}\n\n{self._RETRY_NUDGE}", user=user, schema=schema
@@ -266,6 +273,8 @@ def get_llm(settings: Settings) -> LLMAdapter:
                 settings.ollama_model,
                 timeout,
                 base_url=settings.ollama_base_url,
+                max_tokens=settings.ollama_max_tokens,
+                ollama_options=provider == "ollama",
             )
         log.warning("llm_provider=%s but ollama_base_url is missing; using MockLLM.", provider)
         return MockLLM()
