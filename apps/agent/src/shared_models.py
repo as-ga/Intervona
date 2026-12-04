@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, WithJsonSchema
 
 LANGUAGES = ("en", "hinglish")
 Language = Literal["en", "hinglish"]
@@ -31,8 +31,19 @@ def _validate_localized_text(v: dict[str, str]) -> dict[str, str]:
     return v
 
 
-LocalizedText = Annotated[dict[str, str],
-                          AfterValidator(_validate_localized_text)]
+LocalizedText = Annotated[
+    dict[str, str],
+    AfterValidator(_validate_localized_text),
+    WithJsonSchema({
+        "type": "object",
+        "properties": {
+            "en": {"type": "string", "minLength": 1},
+            "hinglish": {"type": "string"},
+        },
+        "required": ["en"],
+        "additionalProperties": False,
+    }),
+]
 
 
 # --- candidate ---------------------------------------------------------------
@@ -296,6 +307,7 @@ class PrepRequest(BaseModel):
     cv_url: str
     jd_text: str
     company: str
+    practice_focus: str | None = Field(default=None, max_length=200)
     language_mode: LanguageMode
     # Optional owner id retained for API compatibility.
     user_id: str | None = None

@@ -37,6 +37,7 @@ from live.flusher import TranscriptFlusher
 from live.guard import SessionGuard
 from live.guard import wrap_up_line as guard_wrap_up_line
 from live.interviewer import Interviewer
+from live.socratic import SocraticCoach
 from live.state import InterviewUserdata
 from shared_models import InterviewContext, RoomMetadata, ScoreRequest
 
@@ -671,10 +672,13 @@ async def _load_context_via_api(session_id: str, settings) -> InterviewContext |
     if resp.status_code != 200:
         log.error("worker: GET %s -> %s", url, resp.status_code)
         return None
-    ctx_data = resp.json().get("context")
+    view = resp.json()
+    ctx_data = view.get("context")
     if not ctx_data:
         log.error("worker: session %s has no ready context", session_id)
         return None
+    if view.get("scorecard") is not None:
+        ctx_data = {**ctx_data, "scorecard": view["scorecard"]}
     return InterviewContext.model_validate(ctx_data)
 
 
@@ -721,6 +725,7 @@ async def entrypoint(ctx: JobContext) -> None:
 
     await ctx.connect()
     session_id = _session_id_from_room(ctx)
+    is_coaching = ctx.room.name == f"coach-{session_id}"
 
     # The room is joinable while prep is still running — wait for the plan
     # instead of aborting on the first "not ready yet" (which strands the
@@ -742,7 +747,7 @@ async def entrypoint(ctx: JobContext) -> None:
     # interview's shape. The trace spans the whole job — opened here, closed in
     # the shutdown callback the SDK always runs at job end. No-op when disabled.
     _live_trace = start_trace(
-        "live",
+        "coach" if is_coaching else "live",
         session_id=session_id,
         metadata={
             "language": lang_mode.primary,
@@ -778,7 +783,8 @@ async def entrypoint(ctx: JobContext) -> None:
     director = Director(
         userdata, enable_adaptive=settings.enable_adaptive_difficulty
     )
-    director.start()
+    if not is_coaching:
+        director.start()
 
     # Hard in-room cost/duration backstop (Golden Rule #5): ends the session if
     # it runs past the configured ceilings, independent of the web-layer cap on
@@ -788,7 +794,11 @@ async def entrypoint(ctx: JobContext) -> None:
         userdata,
         max_duration_sec=settings.max_interview_duration_sec,
         max_turns=settings.max_interview_turns,
-        wrap_up_line=guard_wrap_up_line(lang_mode.primary),
+        wrap_up_line=(
+            ("Aaj ki practice yahin khatam karte hain." if lang_mode.primary == "hinglish"
+             else "We're at time for this practice session. Let's wrap up here.")
+            if is_coaching else guard_wrap_up_line(lang_mode.primary)
+        ),
     )
 
     # Cost discipline (Golden Rule #5): collect per-session STT/LLM/TTS usage so
@@ -920,6 +930,11 @@ async def entrypoint(ctx: JobContext) -> None:
         except Exception:
             log.exception("worker: usage summary failed for %s", session_id)
 
+        if is_coaching:
+            if userdata.transcript:
+                await deps.repo.save_coach_transcript(session_id, userdata.transcript)
+            return
+
         # Recover answers the save_answer tool never committed (model forgot to
         # call it, or the candidate hung up mid-question) from the verbatim
         # transcript — otherwise real answers are dropped and the session lands
@@ -971,7 +986,7 @@ async def entrypoint(ctx: JobContext) -> None:
     start_kwargs = {
         "room_options": room_options} if room_options is not None else {}
     await session.start(
-        agent=Interviewer(userdata),
+        agent=SocraticCoach(interview_ctx) if is_coaching else Interviewer(userdata),
         room=ctx.room,
         **start_kwargs,
     )
@@ -981,7 +996,8 @@ async def entrypoint(ctx: JobContext) -> None:
     guard.start()
     # Checkpoint the transcript off the turn path so a hard crash (before the
     # shutdown callback) loses at most one interval, not the whole interview.
-    flusher.start()
+    if not is_coaching:
+        flusher.start()
 
 
 def main() -> None:
