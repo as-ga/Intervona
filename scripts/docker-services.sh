@@ -49,7 +49,19 @@ case "$action" in
       docker compose stop "${disabled_services[@]}"
     fi
     if ((${#enabled_services[@]})); then
-      docker compose "${profiles[@]}" up -d
+      docker compose "${profiles[@]}" up -d --wait --wait-timeout 120 "${enabled_services[@]}"
+    fi
+    if is_enabled "${DOCKER_OLLAMA:-false}"; then
+      docker compose --profile ollama up -d ollama-pull
+      docker compose --profile ollama wait ollama-pull
+    fi
+    if is_enabled "${DOCKER_WHISPER:-true}"; then
+      whisper_model_url="http://127.0.0.1:8001/v1/models/${WHISPER_MODEL:-Systran/faster-whisper-base}"
+      if ! curl --fail --silent --max-time 10 "$whisper_model_url" >/dev/null; then
+        echo "Downloading the Whisper model…"
+        curl --fail-with-body --silent --show-error --max-time 600 -X POST "$whisper_model_url"
+        echo
+      fi
     fi
     echo "Docker enabled: ${enabled_services[*]:-(none)}"
     echo "Docker disabled: ${disabled_services[*]:-(none)}"

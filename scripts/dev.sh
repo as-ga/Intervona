@@ -12,10 +12,5 @@ set -a
 . ./.env
 set +a
 
-case "${DOCKER_OLLAMA:-false}" in
-  1 | true | TRUE | yes | YES | on | ON)
-    export OLLAMA_BASE_URL="http://localhost:11435/v1"
-    ;;
-esac
-
-exec turbo run dev --parallel
+pnpm --filter @intervona/shared build
+exec turbo run dev --env-mode=loose

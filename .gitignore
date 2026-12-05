@@ -36,3 +36,9 @@ yarn-error.log*
 # Misc
 .DS_Store
 *.pem
+
+# Generated shared schemas
+/packages/shared/schema/
+
+# Local agent traces
+/.intervona/

@@ -26,7 +26,7 @@ ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
 RUN corepack enable
 WORKDIR /repo
 
-COPY --from=deps /repo/node_modules ./node_modules
+COPY --from=deps /repo/ ./
 COPY . .
 
 RUN pnpm --filter @intervona/shared build
