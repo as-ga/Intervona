@@ -3,7 +3,6 @@ import { z } from "zod";
 import {
   CoachReplySchema,
   LanguageSchema,
-  type CoachReply,
 } from "@intervona/shared";
 import { serverEnv } from "@/lib/env";
 
@@ -19,28 +18,6 @@ const BodySchema = z.object({
   query: z.string().min(1),
   lang: LanguageSchema.catch("en").default("en"),
 });
-
-/** A grounded mock reply so the coach chat works even with the agent down. */
-function mockReply(query: string): CoachReply {
-  const q = query.trim().replace(/\s+/g, " ");
-  return {
-    answer:
-      `Here's how I'd coach you on "${q}": name the framework, walk one concrete ` +
-      `example end to end, then state the trade-off you're optimizing for. ` +
-      `(Sample response — start the agent API for fully grounded coaching.)`,
-    citations: [
-      {
-        title: "Prep notes",
-        url: "https://example.com/kb/prep-notes",
-        snippet: "Relevant guidance for this topic from your materials.",
-      },
-    ],
-    follow_ups: [
-      "Can you give a concrete example?",
-      "What's a common mistake here?",
-    ],
-  };
-}
 
 export async function POST(request: Request) {
   let body: z.infer<typeof BodySchema>;
@@ -70,16 +47,12 @@ export async function POST(request: Request) {
       signal: AbortSignal.timeout(30_000),
     });
 
-    if (!upstream.ok) return NextResponse.json(mockReply(body.query));
-
-    const json = await upstream.json();
-    const parsed = CoachReplySchema.safeParse(json);
-    // Validate the upstream shape; fall back to a mock on drift.
-    return NextResponse.json(
-      parsed.success ? parsed.data : mockReply(body.query)
-    );
+    if (!upstream.ok) throw new Error("Coach API request failed");
+    return NextResponse.json(CoachReplySchema.parse(await upstream.json()));
   } catch {
-    // Agent unreachable / timeout / bad JSON — stay resilient.
-    return NextResponse.json(mockReply(body.query));
+    return NextResponse.json(
+      { error: "The study coach is temporarily unavailable. Try again." },
+      { status: 503 }
+    );
   }
 }
