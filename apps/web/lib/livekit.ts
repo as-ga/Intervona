@@ -9,6 +9,7 @@ import { isLiveKitConfigured, serverEnv } from "@/lib/env";
 export interface CreateInterviewTokenArgs {
   /** LiveKit room name — we use the interview session id. */
   room: string;
+  sessionId?: string;
   /** Participant identity (e.g. the user id, or a dev identity offline). */
   identity: string;
   /** Optional display name. */
@@ -38,6 +39,7 @@ export interface InterviewToken {
  */
 export async function createInterviewToken({
   room,
+  sessionId = room,
   identity,
   name,
   metadata,
@@ -75,7 +77,7 @@ export async function createInterviewToken({
     agents: [
       new RoomAgentDispatch({
         agentName: serverEnv.livekitAgentName,
-        metadata: JSON.stringify({ session_id: room }),
+        metadata: JSON.stringify({ session_id: sessionId }),
       }),
     ],
   });

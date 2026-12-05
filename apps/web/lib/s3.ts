@@ -32,8 +32,8 @@ export async function presignS3Upload(
     ContentLength: contentLength,
   });
   const uploadUrl = await getSignedUrl(s3Client(), command, { expiresIn: 600 });
-  const publicUrl =
-    serverEnv.awsS3PublicUrl?.replace(/\/$/, "") + "/" + encodeURIComponent(key) ||
-    `https://${serverEnv.awsS3Bucket}.s3.${serverEnv.awsRegion}.amazonaws.com/${encodeURIComponent(key)}`;
+  const publicBase = serverEnv.awsS3PublicUrl?.replace(/\/$/, "") ||
+    `https://${serverEnv.awsS3Bucket}.s3.${serverEnv.awsRegion}.amazonaws.com`;
+  const publicUrl = `${publicBase}/${key.split("/").map(encodeURIComponent).join("/")}`;
   return { uploadUrl, publicUrl };
 }

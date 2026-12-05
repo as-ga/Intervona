@@ -4,8 +4,7 @@ export type { CoachReply, Citation };
 
 /**
  * Ask the Study Coach a question. Calls the `/api/coach/chat` Next route, which
- * proxies to the agent (and falls back to a mock when the agent is unreachable),
- * so this resolves to a grounded, synthesized answer + citations + follow-ups.
+ * proxies to the agent and returns an answer with any citations and follow-ups.
  * Client-safe: relative fetch only, no server env.
  */
 export async function askCoach(
