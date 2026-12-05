@@ -95,6 +95,7 @@ export interface LiveRoomProps {
    * the LiveKit env. Defaults to `unconfigured`.
    */
   previewReason?: "unconfigured" | "ended";
+  isCoaching?: boolean;
 }
 
 /**
@@ -161,6 +162,7 @@ function Scaffold({
   controls,
   textFallback,
   notice,
+  title = "Live interview",
 }: {
   persona: Persona;
   stage: React.ReactNode;
@@ -169,6 +171,7 @@ function Scaffold({
   controls: React.ReactNode;
   textFallback: React.ReactNode;
   notice?: React.ReactNode;
+  title?: string;
 }) {
   return (
     <main className="relative min-h-screen overflow-x-hidden bg-ink lg:h-screen lg:overflow-hidden">
@@ -187,7 +190,7 @@ function Scaffold({
             <BrandMark size={36} />
             <div>
               <span className="block text-[11px] font-semibold uppercase tracking-[0.16em] text-white/45">
-                Live interview
+                {title}
               </span>
               <h1 className="text-[17px] font-semibold text-white">
                 With {persona.name}
@@ -257,12 +260,14 @@ function useAgentNeverJoined(
 
 function LiveSession({
   persona,
-  sessionId,
+  exitHref,
+  isCoaching,
   micError,
   onMicError,
 }: {
   persona: Persona;
-  sessionId: string;
+  exitHref: string;
+  isCoaching: boolean;
   /** Mic-failure banner text — owned by <LiveRoom>, which also catches room-level capture failures. */
   micError: string | null;
   onMicError: (message: string | null) => void;
@@ -376,7 +381,7 @@ function LiveSession({
       // best-effort; proceed to leave regardless
     }
     // The room disconnect happens as <LiveKitRoom> unmounts on navigation.
-    router.push(`/report/${encodeURIComponent(sessionId)}`);
+    router.push(exitHref);
   }
 
   function sendText(text: string) {
@@ -399,6 +404,7 @@ function LiveSession({
   return (
     <Scaffold
       persona={persona}
+      title={isCoaching ? "Voice coach" : "Live interview"}
       stage={<VoiceStage persona={persona} />}
       transcript={
         <TranscriptPanel
@@ -601,9 +607,14 @@ export function LiveRoom({
   token,
   url,
   previewReason = "unconfigured",
+  isCoaching = false,
 }: LiveRoomProps) {
   const router = useRouter();
   const messages = useMessages();
+
+  const exitHref = isCoaching
+    ? `/prep?session=${encodeURIComponent(sessionId)}`
+    : `/report/${encodeURIComponent(sessionId)}`;
 
   // Guard the browser-only LiveKit client from SSR / first hydration.
   const [mounted, setMounted] = React.useState(false);
@@ -646,12 +657,12 @@ export function LiveRoom({
       if (reason === DisconnectReason.CLIENT_INITIATED) return;
       // The server closed the room — the interview is over; show the report.
       if (reason === DisconnectReason.ROOM_DELETED) {
-        router.push(`/report/${encodeURIComponent(sessionId)}`);
+        router.push(exitHref);
         return;
       }
       setConnectionLost(t(messages, "interview.connDropped"));
     },
-    [router, sessionId, messages]
+    [router, exitHref, messages]
   );
 
   function rejoin() {
@@ -707,7 +718,8 @@ export function LiveRoom({
       <RoomAudioRenderer />
       <LiveSession
         persona={persona}
-        sessionId={sessionId}
+        exitHref={exitHref}
+        isCoaching={isCoaching}
         micError={micError}
         onMicError={setMicError}
       />
