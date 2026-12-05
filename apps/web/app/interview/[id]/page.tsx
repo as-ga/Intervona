@@ -55,13 +55,12 @@ export default async function InterviewPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ persona?: string }>;
+  searchParams: Promise<{ persona?: string; mode?: string }>;
 }) {
   const { id } = await params;
-  const { persona: personaId } = await searchParams;
-
-  let identity = `dev-${id}`;
-  const name: string | undefined = undefined;
+  const { persona: personaId, mode } = await searchParams;
+  const isCoaching = mode === "socratic";
+  const identity = `dev-${id}`;
 
   const persona = getPersona(personaId);
 
@@ -79,7 +78,10 @@ export default async function InterviewPage({
     // A shared report/prep link points at the same id; without this a finished
     // (or errored) session's link would still open a live mic into the room.
     const JOINABLE = new Set(["prep", "ready"]);
-    if (!JOINABLE.has(session.status)) {
+    const canJoin = isCoaching
+      ? session.status === "complete" && Boolean(session.scorecard)
+      : JOINABLE.has(session.status);
+    if (!canJoin) {
       return (
         <LiveRoom
           sessionId={id}
@@ -91,16 +93,16 @@ export default async function InterviewPage({
       );
     }
 
-    const room = session.session_id;
+    const room = isCoaching ? `coach-${id}` : id;
     const minted = await createInterviewToken({
       room,
+      sessionId: id,
       identity,
-      name,
-      metadata: { session_id: room },
+      metadata: { session_id: id },
     });
     token = minted.token;
     url = minted.url;
   }
 
-  return <LiveRoom sessionId={id} persona={persona} token={token} url={url} />;
+  return <LiveRoom sessionId={id} persona={persona} token={token} url={url} isCoaching={isCoaching} />;
 }

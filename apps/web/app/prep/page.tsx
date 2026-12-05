@@ -4,10 +4,11 @@ import { AppHeader } from "@/components/ui/app-header";
 import { Badge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
 import { LanguageToggle } from "@/components/language-toggle";
-import type { ScoreCard, StudyModule } from "@intervona/shared";
+import type { StudyModule } from "@intervona/shared";
 import { serverEnv } from "@/lib/env";
-import { SessionViewSchema } from "@/lib/session";
+import { SessionViewSchema, type SessionView } from "@/lib/session";
 import { SAMPLE_SCORECARD } from "@/lib/sample-scorecard";
+import { SAMPLE_STUDY_PLAN, type Flashcard, type MasteryGraph } from "@/lib/sample-mastery";
 import { requestCoachPlan } from "@/lib/api";
 import { StudyPlan } from "@/components/prep/study-plan";
 import { GroundedChat } from "@/components/prep/grounded-chat";
@@ -18,13 +19,8 @@ import { SocraticCta } from "@/components/prep/socratic-cta";
 // must not be statically prerendered.
 export const dynamic = "force-dynamic";
 
-/**
- * Fetch a session's real scorecard from the agent API (same pattern as the
- * report page's `load()`). Returns null on ANY miss — agent down, unknown
- * session, shape drift, or a session that hasn't been scored yet — so the
- * caller can fall back honestly.
- */
-async function loadScorecard(id: string): Promise<ScoreCard | null> {
+/** Load a completed interview when the prep workspace is opened from its report. */
+async function loadSession(id: string): Promise<SessionView | null> {
   try {
     const res = await fetch(
       `${serverEnv.agentApiUrl}/api/session/${encodeURIComponent(id)}`,
@@ -33,7 +29,7 @@ async function loadScorecard(id: string): Promise<ScoreCard | null> {
     if (!res.ok) return null;
     const parsed = SessionViewSchema.safeParse(await res.json());
     if (!parsed.success) return null;
-    return parsed.data.scorecard ?? null;
+    return parsed.data;
   } catch {
     return null;
   }
@@ -54,7 +50,7 @@ async function loadScorecard(id: string): Promise<ScoreCard | null> {
 export default async function PrepPage({
   searchParams,
 }: {
-  searchParams: Promise<{ session?: string | string[] }>;
+  searchParams: Promise<{ session?: string | string[]; module?: string | string[] }>;
 }) {
   // No auth gate — OSS runs without sign-in.
   const params = await searchParams;
@@ -65,19 +61,59 @@ export default async function PrepPage({
 
   // Weak areas come from the linked interview's real scorecard when present;
   // otherwise fall back to the clearly-labeled sample.
-  const real = sessionId ? await loadScorecard(sessionId) : null;
+  const session = sessionId ? await loadSession(sessionId) : null;
+  const real = session?.scorecard ?? null;
   const scorecard = real ?? SAMPLE_SCORECARD;
   const isSample = real === null;
   const weakAreas = scorecard.weak_competencies;
 
   // Build the real study plan from the scorecard via the coach agent. Falls back
   // to the StudyPlan component's sample modules if the agent is unreachable.
-  let studyModules: StudyModule[] | undefined;
+  let studyModules: StudyModule[] | undefined = real ? [] : undefined;
   try {
     const plan = await requestCoachPlan(scorecard);
-    if (plan.modules.length > 0) studyModules = plan.modules;
+    studyModules = plan.modules;
   } catch {
     // Agent down / offline dev — StudyPlan renders its default sample modules.
+  }
+
+  const selectedModule = (studyModules ?? SAMPLE_STUDY_PLAN).find(
+    (module) => module.id === params.module
+  );
+
+  let cards: Flashcard[] | undefined;
+  let graph: MasteryGraph | undefined;
+  if (real) {
+    const questions = new Map(session?.context?.plan.questions.map((q) => [q.id, q]));
+    cards = real.model_answers.flatMap((modelAnswer) => {
+      const question = questions.get(modelAnswer.question_id);
+      const front = question?.text.en;
+      return question && front ? [{
+        id: question.id,
+        competency: question.target_competency,
+        front,
+        back: modelAnswer.answer,
+      }] : [];
+    });
+    if (cards.length === 0) {
+      cards = real.competency_scores.filter((score) => score.evidence.trim()).map((score) => ({
+        id: `feedback-${score.competency}`,
+        competency: score.competency,
+        front: `What feedback did you receive on ${score.competency}?`,
+        back: score.evidence,
+      }));
+    }
+    const mastery = { weak: "learning", developing: "shaky", solid: "shaky", strong: "mastered" } as const;
+    graph = {
+      nodes: real.competency_scores.map((score, index) => ({
+        id: score.competency,
+        label: score.competency,
+        state: mastery[score.level],
+        x: (index % 2) * 260,
+        y: Math.floor(index / 2) * 120,
+      })),
+      edges: [],
+    };
   }
 
   return (
@@ -139,19 +175,25 @@ export default async function PrepPage({
 
       {/* Study plan + grounded chat side by side on wide screens */}
       <section className="mt-10 grid gap-8 lg:grid-cols-[1.15fr_1fr]">
-        <StudyPlan modules={studyModules} weakAreas={weakAreas} />
-        <GroundedChat sessionId={sessionId} />
+        <StudyPlan modules={studyModules} weakAreas={weakAreas} sessionId={sessionId} />
+        <div id="study-chat">
+          <GroundedChat
+            key={selectedModule?.id}
+            sessionId={sessionId}
+            initialQuestion={selectedModule ? `Help me practice ${selectedModule.competency}.` : ""}
+          />
+        </div>
       </section>
 
       {/* Flashcards + mastery graph */}
       <section className="mt-12 grid gap-10 lg:grid-cols-2">
-        <Flashcards />
-        <MasteryGraphView />
+        <Flashcards key={sessionId ?? "preview"} cards={cards} />
+        <MasteryGraphView graph={graph} />
       </section>
 
       {/* Voice Socratic mode */}
       <section className="mt-12">
-        <SocraticCta />
+        <SocraticCta sessionId={real ? sessionId : null} />
       </section>
     </main>
   );

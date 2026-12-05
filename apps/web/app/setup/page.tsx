@@ -4,8 +4,13 @@ import { SetupForm } from "@/components/setup/setup-form";
 import { AppHeader } from "@/components/ui/app-header";
 
 export const dynamic = "force-dynamic";
-export default async function SetupPage() {
-  const storageConfigured = true;
+export default async function SetupPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ focus?: string | string[] }>;
+}) {
+  const { focus } = await searchParams;
+  const practiceFocus = typeof focus === "string" ? focus.trim().slice(0, 200) : "";
 
   return (
     <main className="mx-auto min-h-screen max-w-[1120px] px-5 py-6 sm:px-8 sm:py-8">
@@ -23,7 +28,7 @@ export default async function SetupPage() {
           </p>
         </div>
         <section className="rounded-[28px] border border-white/80 bg-white/55 p-5 shadow-[0_32px_80px_-48px_rgba(57,42,114,0.55)] backdrop-blur-xl sm:p-8 lg:p-10">
-          <SetupForm r2Configured={storageConfigured} />
+          <SetupForm practiceFocus={practiceFocus} />
         </section>
       </div>
     </main>
