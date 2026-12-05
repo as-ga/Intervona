@@ -1,18 +1,5 @@
 "use client";
 
-/**
- * <TranscriptPanel> — the live-caption panel (WP-2).
- *
- * Pure presentational + an autoscroll effect. It takes an ordered list of turns
- * and renders them as a frosted, scrollable transcript. Voice-UI convention:
- * captions stay visible for the whole call (accessibility + barge-in clarity),
- * so this panel is always mounted next to the avatar.
- *
- * Data source is decoupled: the LIVE container maps `useTranscriptions()` into
- * `Turn[]`; the PREVIEW container passes a short static sample so the screen
- * looks real fully offline. The whole region is an `aria-live="polite"` log so
- * a screen reader announces new turns as they stream in.
- */
 
 import * as React from "react";
 import { cn } from "@/lib/cn";
@@ -22,7 +9,6 @@ import { t } from "@/lib/i18n";
 export type TurnRole = "interviewer" | "candidate";
 
 export interface Turn {
-  /** Stable id — use the transcription stream id when live. */
   id: string;
   role: TurnRole;
   text: string;
@@ -30,15 +16,8 @@ export interface Turn {
 
 export interface TranscriptPanelProps {
   turns: Turn[];
-  /** When true, render a subtle "listening…" affordance under the last turn. */
   live?: boolean;
   className?: string;
-  /**
-   * Optional ref to the scroll region, so the live container can move focus
-   * into the conversation when the room connects (issue #52: keyboard and
-   * screen-reader users land in the transcript instead of at the top of the
-   * page with no announcement of what changed).
-   */
   scrollRegionRef?: React.Ref<HTMLDivElement>;
 }
 
@@ -51,8 +30,6 @@ export function TranscriptPanel({
   const messages = useMessages();
   const scrollRef = React.useRef<HTMLDivElement>(null);
 
-  // Merge the internal autoscroll ref with the optional outer focus ref so
-  // both keep working when the live container passes one in.
   const setRefs = React.useCallback(
     (el: HTMLDivElement | null) => {
       scrollRef.current = el;
@@ -65,8 +42,6 @@ export function TranscriptPanel({
     [scrollRegionRef],
   );
 
-  // Pin to the latest turn as the transcript grows. Instant jump when the user
-  // prefers reduced motion — smooth scrolling can nauseate.
   const prefersReducedMotion =
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
@@ -78,8 +53,7 @@ export function TranscriptPanel({
       top: el.scrollHeight,
       behavior: prefersReducedMotion ? "auto" : "smooth",
     });
-    // `prefersReducedMotion` is read once per render from matchMedia; the
-    // effect re-runs when `turns` changes, which is the pin trigger.
+    // Pin the transcript only when turns change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [turns]);
 
@@ -115,11 +89,6 @@ export function TranscriptPanel({
         aria-label={t(messages, "interview.transcript")}
         role="log"
         aria-live="polite"
-        // A scrollable region must be keyboard-focusable (otherwise keyboard
-        // users can never scroll the transcript, and the live container can't
-        // move focus into the conversation on connect). `role="log"` already
-        // implies a polite live region; the explicit attribute states it for
-        // assistive tech that doesn't infer implicit semantics.
         tabIndex={0}
       >
         {turns.length === 0 ? (

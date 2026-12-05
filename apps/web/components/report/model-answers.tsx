@@ -7,17 +7,11 @@ import {
 } from "@/components/ui/card";
 import { Eyebrow } from "@/components/ui/eyebrow";
 
-/**
- * "Better answer" cards. Each ModelAnswer is matched to its question text by
- * `question_id` via the provided lookup map; if a question is unknown we still
- * render the answer under its id. Frosted (paper) panels. Server component.
- */
 export function ModelAnswers({
   answers,
   questionText,
 }: {
   answers: ModelAnswer[];
-  /** question_id -> human question text */
   questionText: Record<string, string>;
 }) {
   if (answers.length === 0) return null;

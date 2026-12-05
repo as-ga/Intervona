@@ -39,12 +39,10 @@ import {
 
 const POLL_MS = 1200;
 
-/** Statuses where prep is finished — stop polling. */
 function isTerminal(status: ClientSessionView["status"]): boolean {
   return status !== "prep";
 }
 
-/** Header badge label per status (exhaustive, incl. client-side terminals). */
 const STATUS_BADGE: Record<ClientSessionView["status"], string> = {
   prep: "Preparing",
   ready: "Ready",
@@ -65,7 +63,6 @@ export function PrepSummary({
 }) {
   const router = useRouter();
   const [view, setView] = useState<ClientSessionView | null>(null);
-  // A nonce we bump to force a fresh poll cycle (used by the error Retry).
   const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
@@ -76,7 +73,6 @@ export function PrepSummary({
       const next = await fetchSessionView(sessionId);
       if (cancelled) return;
       setView(next);
-      // Keep polling only while still preparing.
       if (!isTerminal(next.status)) {
         timer = setTimeout(poll, POLL_MS);
       }
@@ -90,7 +86,6 @@ export function PrepSummary({
   }, [sessionId, retryKey]);
 
   const onRetry = useCallback(() => {
-    // Restart the 404/deadline bookkeeping so the retry gets a fresh window.
     resetSessionPolling(sessionId);
     setView(null);
     setRetryKey((k) => k + 1);
@@ -125,7 +120,6 @@ export function PrepSummary({
         />
       )}
 
-      {/* Defensive: ready but no context parsed — treat as still preparing. */}
       {status === "ready" && !view?.context && (
         <PrepView progress={view?.progress ?? []} warnings={warnings} />
       )}
@@ -138,7 +132,6 @@ export function PrepSummary({
         <ErrorView onRetry={onRetry} onBackToSetup={goSetup} />
       )}
 
-      {/* Polling deadline passed without a terminal status — honest stall. */}
       {status === "stalled" && (
         <ErrorView
           eyebrow="Taking too long"
@@ -149,7 +142,6 @@ export function PrepSummary({
         />
       )}
 
-      {/* Repeated 404s — this session genuinely doesn't exist. */}
       {status === "not_found" && (
         <ErrorView
           eyebrow="Session not found"
@@ -162,11 +154,7 @@ export function PrepSummary({
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* Preparing — the agents working                                      */
-/* ------------------------------------------------------------------ */
 
-/** Notices shown above prep / bento — input-quality warnings from the agents. */
 function WarningBanner({ warnings }: { warnings: string[] }) {
   if (warnings.length === 0) return null;
   return (
@@ -197,7 +185,6 @@ function PrepView({
   const done = new Set(progress);
   const completed = PREP_STEPS.filter((s) => done.has(s.key)).length;
   const total = PREP_STEPS.length;
-  // First step that isn't done yet — the one actively running.
   const active = PREP_STEPS.find((s) => !done.has(s.key));
 
   return (
@@ -212,7 +199,6 @@ function PrepView({
 
       <WarningBanner warnings={warnings} />
 
-      {/* Progress bar */}
       <div className="mt-8">
         <div className="flex items-center justify-between text-[12px] text-faint">
           <span className="font-mono uppercase tracking-[0.12em]">
@@ -228,7 +214,6 @@ function PrepView({
         </div>
       </div>
 
-      {/* Checklist */}
       <Card className="mt-6">
         <CardContent className="flex flex-col gap-1 py-4">
           {PREP_STEPS.map((step) => {
@@ -283,11 +268,7 @@ function PrepView({
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* Ready — the "what we found" bento                                   */
-/* ------------------------------------------------------------------ */
 
-/** A small chip row; trims to `max` with a "+N" overflow chip. */
 function Chips({
   items,
   max = 12,
@@ -565,7 +546,6 @@ const SECTION_LABELS: Record<string, string> = {
 };
 
 function PlanCard({ p }: { p: QuestionPlan }) {
-  // Difficulty spread (1–5-ish). Build buckets without unchecked indexing.
   const counts = new Map<number, number>();
   for (const q of p.questions) {
     counts.set(q.difficulty, (counts.get(q.difficulty) ?? 0) + 1);
@@ -655,7 +635,6 @@ function ReadyView({
 
       <WarningBanner warnings={warnings} />
 
-      {/* Bento grid */}
       <div className="mt-8 grid gap-4 md:grid-cols-3">
         <CandidateCard c={context.candidate} />
         <RoleCard j={context.job} />
@@ -664,7 +643,6 @@ function ReadyView({
         <PlanCard p={context.plan} />
       </div>
 
-      {/* CTA */}
       <div className="mt-8 flex flex-wrap items-center gap-3">
         <Button size="lg" onClick={onStart}>
           Start interview
@@ -678,9 +656,6 @@ function ReadyView({
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* Rejected — friendly empty state                                     */
-/* ------------------------------------------------------------------ */
 
 function RejectedView({
   warnings,
@@ -743,9 +718,6 @@ function RejectedView({
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* Error — generic recoverable failure (also stalled / not-found copy) */
-/* ------------------------------------------------------------------ */
 
 function ErrorView({
   eyebrow = "Something went wrong",
@@ -757,7 +729,6 @@ function ErrorView({
   eyebrow?: string;
   title?: string;
   description?: string;
-  /** Omit to hide the Retry button (e.g. a session that doesn't exist). */
   onRetry?: () => void;
   onBackToSetup: () => void;
 }) {

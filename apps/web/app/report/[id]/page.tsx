@@ -25,48 +25,20 @@ import {
   type TranscriptTurn,
 } from "@/components/report/transcript-section";
 
-// Reads server-only config and calls the agent API per request; never prerender.
 export const dynamic = "force-dynamic";
 
-/**
- * - `ready`   real scorecard persisted → full report (possibly `degraded`).
- * - `sample`  agent unreachable / unknown session → sample preview.
- * - `empty`   interview produced no answers (status `no_answers`, or a legacy
- *             `complete` row with a blank card) → honest empty state, NOT zeros.
- * - `scoring` interview done but scoring hasn't produced a card yet → poll.
- * - `preparing` the prep pipeline is still building the plan — the interview
- *             hasn't happened yet, so "scoring" would be a lie → poll.
- * - `waiting` prep finished but no interview ever ran (status `ready`, zero
- *             answers). NOT scoring, and polling can never change it: only the
- *             voice worker writes a terminal status, so a session whose worker
- *             never joined would spin forever. See issue #67.
- * - `error`   session errored (scoring failed — retriable) → honest notice.
- */
 type ReportState =
   "ready" | "sample" | "empty" | "scoring" | "preparing" | "waiting" | "error";
 
 interface Loaded {
   state: ReportState;
   scorecard: ScoreCard;
-  /**
-   * The agent deliberately persists degraded cards (numbers-only when the
-   * narrative LLM call fails — see the agent's `_degraded_scorecard`). When the
-   * persisted card is missing its narrative (or its scores), we still render
-   * the report but flag it so the page shows an honest partial-report notice.
-   */
   degraded: boolean;
   context: InterviewContext | null;
   company: string | null;
   role: string | null;
 }
 
-/**
- * Resolve the report state by reading the agent API
- * (`GET /api/session/{id}` → SessionView, which carries `scorecard` + `context`).
- * The sample preview is used ONLY on a true miss (agent down / unknown session /
- * shape drift). A real session with no answers resolves to `empty` (never a
- * misleading all-zeros card), and an in-flight session resolves to `scoring`.
- */
 async function load(id: string): Promise<Loaded> {
   const sample: Loaded = {
     state: "sample",
@@ -97,23 +69,17 @@ async function load(id: string): Promise<Loaded> {
     const answers = view.context?.answers.length ?? 0;
     const hasScores = (view.scorecard?.competency_scores?.length ?? 0) > 0;
 
-    // Honest empty: no answers were captured. New sessions are flagged
-    // `no_answers`; legacy rows may be `complete` with a blank (score-less) card.
+    // Older sessions may have an empty scorecard instead of no_answers.
     if (
       view.status === "no_answers" ||
       (answers === 0 && !!view.scorecard && !hasScores)
     ) {
       return { ...base, state: "empty", scorecard: SAMPLE_SCORECARD };
     }
-    // `error` now also covers a scoring (evaluate) failure for an answered
-    // interview — retriable, so the error copy invites a re-run.
     if (view.status === "error" || view.status === "rejected") {
       return { ...base, state: "error", scorecard: SAMPLE_SCORECARD };
     }
-    // A persisted card ALWAYS renders — the agent deliberately writes degraded
-    // (numbers-only / narrative-less) cards, and a `complete` session is
-    // terminal: polling it forever would never change anything. Flag partial
-    // cards so the page shows an honest notice instead of silent blanks.
+    // Render partial scorecards without polling a completed session.
     if (view.scorecard && (hasScores || view.status === "complete")) {
       const c = view.scorecard;
       const narrativeMissing =
@@ -127,33 +93,22 @@ async function load(id: string): Promise<Loaded> {
         degraded: !hasScores || narrativeMissing,
       };
     }
-    // `complete` but no card at all (partial/legacy write): terminal — treat as
-    // a retriable scoring error rather than polling forever.
     if (view.status === "complete") {
       return { ...base, state: "error", scorecard: SAMPLE_SCORECARD };
     }
-    // Prep still running: the interview hasn't happened, so don't claim to be
-    // scoring it. Genuinely transient — poll.
     if (view.status === "prep") {
       return { ...base, state: "preparing", scorecard: SAMPLE_SCORECARD };
     }
-    // Prepped, but nothing was ever recorded. Only the voice worker writes a
-    // terminal status (`complete` / `no_answers`), so if it never joined the
-    // room this session stays `ready` forever — polling it was the infinite
-    // "Scoring your interview…" spinner in #67. Answer the user's real question
-    // instead: the interview hasn't run.
+    // A ready session without answers may never have connected to a worker.
     if (answers === 0) {
       return { ...base, state: "waiting", scorecard: SAMPLE_SCORECARD };
     }
-    // Answers exist but no card yet — scoring really is in flight. Poll, but
-    // the poller gives up and says so rather than spinning forever.
     return { ...base, state: "scoring", scorecard: SAMPLE_SCORECARD };
   } catch {
     return sample;
   }
 }
 
-/** Build the question-text lookup + ordered transcript turns. */
 function buildTranscript(loaded: Loaded): {
   questionText: Record<string, string>;
   turns: TranscriptTurn[];
@@ -166,7 +121,6 @@ function buildTranscript(loaded: Loaded): {
       loaded.context.answers.map((a) => [a.question_id, a.transcript])
     );
     for (const q of loaded.context.plan.questions) {
-      // Schema guarantees a non-empty `en`; coalesce for noUncheckedIndexedAccess.
       const text = q.text.en ?? "";
       questionText[q.id] = text;
       turns.push({
@@ -192,7 +146,6 @@ function buildTranscript(loaded: Loaded): {
   return { questionText, turns };
 }
 
-/** Shared page chrome for the non-report (status) states. */
 function StatusShell({ children }: { children: React.ReactNode }) {
   return (
     <main className="mx-auto max-w-[920px] px-6 py-12">
@@ -209,13 +162,8 @@ export default async function ReportPage({
 }) {
   const { id } = await params;
 
-  // No auth gate: OSS reads the report through the agent API, which needs no
-  // sign-in. (Hosted/multi-tenant deployments add auth as a separate layer.)
   const loaded = await load(id);
 
-  // Still scoring, or still prepping: auto-refresh until terminal. The poller
-  // stops after a bounded wait and says so — an indefinite spinner tells the
-  // user nothing and hides a stuck pipeline (#67).
   if (loaded.state === "scoring" || loaded.state === "preparing") {
     const preparing = loaded.state === "preparing";
     return (
@@ -249,10 +197,6 @@ export default async function ReportPage({
     );
   }
 
-  // Prepped, but no interview ever ran. This is the state a session sits in
-  // when the voice worker never joined the room — the worker is a separate
-  // process (`docker compose --profile live up`), and nothing else writes a
-  // terminal status. Say that, instead of pretending to score nothing (#67).
   if (loaded.state === "waiting") {
     return (
       <StatusShell>
@@ -296,7 +240,6 @@ export default async function ReportPage({
     );
   }
 
-  // No answers captured: honest empty state instead of an all-zeros report.
   if (loaded.state === "empty") {
     return (
       <StatusShell>
@@ -334,8 +277,6 @@ export default async function ReportPage({
     );
   }
 
-  // Session errored — scoring failed before a card was saved. The agent keeps
-  // the session's answers, so scoring is retriable; be honest, don't fake zeros.
   if (loaded.state === "error") {
     return (
       <StatusShell>
@@ -367,13 +308,11 @@ export default async function ReportPage({
     );
   }
 
-  // ready | sample → the full report.
   const { scorecard } = loaded;
   const { questionText, turns } = buildTranscript(loaded);
 
   return (
     <main className="mx-auto max-w-[920px] px-6 py-12">
-      {/* Header */}
       <AppHeader
         label="Interview report"
         action={loaded.state === "sample" ? (
@@ -393,8 +332,6 @@ export default async function ReportPage({
         </p>
       </div>
 
-      {/* Partial (degraded) card: the agent persisted it without the full
-          narrative — show what's there, with an honest notice. */}
       {loaded.degraded && (
         <div className="mt-6 flex items-start gap-2 rounded-[10px] border border-line bg-accent-soft px-3.5 py-2.5 text-[13px] leading-relaxed text-ink-soft">
           <AlertTriangle
@@ -409,12 +346,10 @@ export default async function ReportPage({
         </div>
       )}
 
-      {/* Bento: hero + top metrics */}
       <section className="mt-8">
         <ScoreBento scorecard={scorecard} />
       </section>
 
-      {/* Competency radar + strengths/gaps */}
       <section className="mt-4 grid gap-4 lg:grid-cols-5">
         <Card className="lg:col-span-2">
           <CardHeader>
@@ -431,7 +366,6 @@ export default async function ReportPage({
         </div>
       </section>
 
-      {/* Language report + next steps */}
       <section className="mt-4 grid gap-4 md:grid-cols-2">
         <LanguageReportCard report={scorecard.language_report} />
         <Card>
@@ -459,7 +393,6 @@ export default async function ReportPage({
         </Card>
       </section>
 
-      {/* Stronger answers */}
       <section className="mt-4">
         <ModelAnswers
           answers={scorecard.model_answers}
@@ -467,12 +400,10 @@ export default async function ReportPage({
         />
       </section>
 
-      {/* Transcript */}
       <section className="mt-4">
         <TranscriptSection turns={turns} />
       </section>
 
-      {/* CTA */}
       <section className="mt-4">
         <Card className="bg-accent-soft">
           <CardContent className="flex flex-col items-start gap-4 py-6 sm:flex-row sm:items-center sm:justify-between">
@@ -487,8 +418,6 @@ export default async function ReportPage({
             </div>
             <div className="flex shrink-0 flex-wrap gap-3">
               <Link
-                // Pass the session so the Prep Coach builds from THIS report's
-                // real scorecard (the sample preview links plain /prep).
                 href={
                   loaded.state === "ready"
                     ? `/prep?session=${encodeURIComponent(id)}`

@@ -33,16 +33,11 @@ const OFFERED: Language[] = (
 
 type Step = { key: string; label: string };
 
-// Friendly client-side minimums. The backend is the real guard — these just
-// block obviously-empty / garbage-short submits with a helpful nudge.
 const MIN_JD_CHARS = 40;
 const MIN_CV_CHARS = 30;
-// Max CV file size. Matches the /api/upload ceiling.
+// Match the upload endpoint’s file size limit.
 const MAX_CV_BYTES = 10 * 1024 * 1024;
 
-// One-click sample inputs for fast testing / demos. Each is a matched CV + JD +
-// company so the prep pipeline gets a coherent pair. Pure UX sugar — clicking a
-// sample just fills the form fields; nothing is submitted.
 const SAMPLES = [
   {
     id: "backend",
@@ -84,16 +79,9 @@ export function SetupForm({ practiceFocus = "" }: { practiceFocus?: string }) {
   const [submitting, setSubmitting] = useState(false);
   const [activeStep, setActiveStep] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  // Surface inline field errors once the user has interacted with a field (or
-  // attempted submit) — not on first load. Decoupled from submit because the
-  // submit button is disabled while invalid, so it never fires onSubmit.
   const [cvTouched, setCvTouched] = useState(false);
   const [jdTouched, setJdTouched] = useState(false);
 
-  // --- Client-side input validation (friendly; backend is the real guard) ---
-  // CV is satisfied by a chosen file (length unknown synchronously) OR pasted
-  // text of at least MIN_CV_CHARS. JD must be present + reasonably long.
-  // Company is optional.
   const cvLen = cvText.trim().length;
   const jdLen = jdText.trim().length;
   const cvError = !file
@@ -113,8 +101,6 @@ export function SetupForm({ practiceFocus = "" }: { practiceFocus?: string }) {
         : null;
   const canSubmit = !cvError && !jdError && !submitting;
 
-  // Fill the form with a matched sample (testing / demo). Clears any chosen file
-  // so the pasted sample CV text is what gets submitted.
   function loadSample(s: (typeof SAMPLES)[number]) {
     setFile(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
@@ -168,8 +154,6 @@ export function SetupForm({ practiceFocus = "" }: { practiceFocus?: string }) {
     e.preventDefault();
     setError(null);
 
-    // Client-side validation. CV can be a file OR pasted text; JD required +
-    // min length; company is optional. Surface inline field errors and bail.
     if (cvError || jdError) {
       setCvTouched(true);
       setJdTouched(true);
@@ -199,10 +183,6 @@ export function SetupForm({ practiceFocus = "" }: { practiceFocus?: string }) {
       }
 
       setActiveStep(2);
-      // Carry the chosen persona forward (PrepRequest has no persona field yet;
-      // WP-2 will persist it server-side). Query param keeps P1 stateless.
-      // Route to the prep screen — it polls the agent, shows the agents
-      // working, then the "what we found" bento, then hands off to /interview.
       router.push(
         `/session/${result.session_id}${
           personaId ? `?persona=${encodeURIComponent(personaId)}` : ""
@@ -283,7 +263,6 @@ export function SetupForm({ practiceFocus = "" }: { practiceFocus?: string }) {
         <p className="mt-2 text-ink-soft">{t(messages, "setup.subtitle")}</p>
       </div>
 
-      {/* Quick demo: one-click sample CV + JD + company for fast testing */}
       <Card className="border-accent/15 bg-accent-soft/55 shadow-none lg:col-span-2">
         <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -307,7 +286,6 @@ export function SetupForm({ practiceFocus = "" }: { practiceFocus?: string }) {
         </CardContent>
       </Card>
 
-      {/* CV */}
       <Card>
         <CardHeader>
           <CardTitle>{t(messages, "setup.cvLabel")}</CardTitle>
@@ -393,7 +371,6 @@ export function SetupForm({ practiceFocus = "" }: { practiceFocus?: string }) {
         </CardContent>
       </Card>
 
-      {/* JD */}
       <Card>
         <CardHeader>
           <CardTitle>{t(messages, "setup.jdLabel")}</CardTitle>
@@ -416,7 +393,6 @@ export function SetupForm({ practiceFocus = "" }: { practiceFocus?: string }) {
         </CardContent>
       </Card>
 
-      {/* Company */}
       <Card>
         <CardHeader>
           <CardTitle>{t(messages, "setup.companyLabel")}</CardTitle>
@@ -432,7 +408,6 @@ export function SetupForm({ practiceFocus = "" }: { practiceFocus?: string }) {
         </CardContent>
       </Card>
 
-      {/* Language mode */}
       <Card>
         <CardHeader>
           <CardTitle>{t(messages, "setup.languageLabel")}</CardTitle>
@@ -468,7 +443,6 @@ export function SetupForm({ practiceFocus = "" }: { practiceFocus?: string }) {
         </CardContent>
       </Card>
 
-      {/* Persona */}
       <Card className="lg:col-span-2">
         <CardHeader>
           <CardTitle>{t(messages, "setup.personaLabel")}</CardTitle>
@@ -502,7 +476,6 @@ export function SetupForm({ practiceFocus = "" }: { practiceFocus?: string }) {
         </CardContent>
       </Card>
 
-      {/* Device check */}
       <Card className="lg:col-span-2">
         <CardHeader>
           <CardTitle>{t(messages, "setup.deviceLabel")}</CardTitle>

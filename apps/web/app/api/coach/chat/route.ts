@@ -6,13 +6,8 @@ import {
 } from "@intervona/shared";
 import { serverEnv } from "@/lib/env";
 
-// Reads server-only config (AGENT_API_URL) and proxies a live agent call.
 export const dynamic = "force-dynamic";
 
-/**
- * Client body. session_id is optional (the /prep surface may have no live
- * session); it only scopes knowledge retrieval. lang falls back to "en".
- */
 const BodySchema = z.object({
   session_id: z.string().default("anonymous"),
   query: z.string().min(1),
@@ -43,7 +38,7 @@ export async function POST(request: Request) {
         query: body.query,
         lang: body.lang,
       }),
-      // Don't let a slow agent hang the request forever.
+      // Bound the wait on the upstream coach.
       signal: AbortSignal.timeout(30_000),
     });
 

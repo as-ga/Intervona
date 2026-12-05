@@ -1,15 +1,6 @@
 import { cn } from "@/lib/cn";
 import type { MasteryState } from "@/lib/sample-mastery";
 
-/**
- * Shared visual language for a competency's mastery state, used by the study
- * plan chips and (via the same palette) the mastery-graph nodes:
- *   unseen   → faint / neutral
- *   learning → accent-soft (indigo, the one accent)
- *   shaky    → amber (the single warm tone in the palette; inline hex since
- *              there is no `amber` token — kept tasteful and low-chroma)
- *   mastered → ok green
- */
 export const MASTERY_LABEL: Record<MasteryState, string> = {
   unseen: "Not started",
   learning: "Learning",
@@ -17,7 +8,6 @@ export const MASTERY_LABEL: Record<MasteryState, string> = {
   mastered: "Mastered",
 };
 
-/** Token/hex pairs for the four states, so node + chip stay in sync. */
 export const MASTERY_COLORS: Record<
   MasteryState,
   { bg: string; fg: string; border: string }

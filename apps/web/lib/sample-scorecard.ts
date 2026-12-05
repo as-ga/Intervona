@@ -4,18 +4,6 @@ import {
   type ScoreCard,
 } from "@intervona/shared";
 
-/**
- * A realistic, varied, VALID sample ScoreCard used as the offline fallback for
- * the report screen (and the "Preview (sample data)" state). All scores are on
- * the spec's 0-5 scale (overall, per-competency, fluency, clarity). It passes
- * `ScoreCardSchema.parse(SAMPLE_SCORECARD)` — see the parse call at the bottom,
- * which throws at import time if this ever drifts out of contract.
- *
- * NOTE: the shared `SAMPLE_INTERVIEW_CONTEXT.scorecard` uses a different
- * (0-100 / 0-1) scale; we intentionally do NOT reuse it for scoring. We reuse
- * the shared context ONLY for the transcript (question text + answer), which is
- * scale-independent.
- */
 export const SAMPLE_SCORECARD: ScoreCard = {
   overall_score: 3.6,
   coverage_pct: 1.0,
@@ -99,11 +87,6 @@ export const SAMPLE_SCORECARD: ScoreCard = {
     "A strong technical interview let down by storytelling structure. The candidate's systems depth and communication are interview-ready; the clear growth areas are STAR discipline on behavioral questions and demonstrating leadership impact beyond the immediate team.",
 };
 
-/**
- * Minimal transcript material for the report's transcript section. We reuse the
- * shared `SAMPLE_INTERVIEW_CONTEXT` for the question plan + answers (flattening
- * `question_id`), so the offline report shows a realistic playback list.
- */
 const ctx = SAMPLE_INTERVIEW_CONTEXT;
 
 export interface SampleInterviewQuestion {
@@ -128,17 +111,13 @@ export const SAMPLE_INTERVIEW: SampleInterview = {
   role: ctx.job.title,
   questions: ctx.plan.questions.map((q) => ({
     id: q.id,
-    // Schema guarantees a non-empty `en`; coalesce only to satisfy
-    // noUncheckedIndexedAccess.
     text: q.text.en ?? "",
   })),
   answers: [
-    // From the shared context (q1 is the only answered turn there)...
     ...ctx.answers.map((a) => ({
       question_id: a.question_id,
       transcript: a.transcript,
     })),
-    // ...supplemented so the second planned question also shows a turn.
     {
       question_id: "q2",
       transcript:
@@ -147,5 +126,4 @@ export const SAMPLE_INTERVIEW: SampleInterview = {
   ],
 };
 
-// Fail loudly at import if the sample ever drifts out of contract.
 ScoreCardSchema.parse(SAMPLE_SCORECARD);

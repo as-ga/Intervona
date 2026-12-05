@@ -1,36 +1,14 @@
-/**
- * Offline sample data for the Prep Coach (/prep). Everything here is STATIC —
- * no `Date.now()`/`Math.random()` at module scope — because this module is
- * imported by both the server render and the client island; any clock or random
- * value would diverge between the two passes and trip a hydration mismatch.
- *
- * The closed loop: an interview scorecard names `weak_competencies` (here:
- * "Behavioral / STAR", "Leadership", plus thin System Design / Kafka depth) →
- * the coach turns those gaps into an ordered study plan, a prerequisite mastery
- * graph, and a flashcard deck — then loops the learner back into a new mock.
- */
-
-/** Mastery state for a study module / competency node. */
 export type MasteryState = "unseen" | "learning" | "shaky" | "mastered";
 
-/** One ordered step in the gap → path study plan. */
 export interface StudyModule {
   id: string;
   title: string;
-  /** The shared-entity competency this module strengthens. */
   competency: string;
   status: MasteryState;
-  /** Estimated focused minutes for the module. */
   est_min: number;
-  /** One-line "why this is here" tied to the interview gap. */
   rationale: string;
 }
 
-/**
- * Ordered modules derived from the last interview's weak areas. Sequenced so
- * fundamentals (STAR frame, leadership stories) come before the deeper
- * system-design / Kafka drills.
- */
 export const SAMPLE_STUDY_PLAN: StudyModule[] = [
   {
     id: "m1",
@@ -78,17 +56,14 @@ export const SAMPLE_STUDY_PLAN: StudyModule[] = [
   },
 ];
 
-/** A competency entity in the mastery graph. */
 export interface MasteryNode {
   id: string;
   label: string;
   state: MasteryState;
-  /** Layout hint (xyflow position). */
   x: number;
   y: number;
 }
 
-/** A prerequisite edge: `source` should be learned before `target`. */
 export interface MasteryEdge {
   id: string;
   source: string;
@@ -100,11 +75,6 @@ export interface MasteryGraph {
   edges: MasteryEdge[];
 }
 
-/**
- * Prerequisite graph over the candidate's competency entities. Colors are
- * assigned downstream from `state`. Layout is a hand-placed left→right DAG so
- * the read-only graph stays calm and legible without a layout engine.
- */
 export const SAMPLE_MASTERY_GRAPH: MasteryGraph = {
   nodes: [
     { id: "comm", label: "Communication", state: "mastered", x: 0, y: 40 },
@@ -137,7 +107,6 @@ export const SAMPLE_MASTERY_GRAPH: MasteryGraph = {
   ],
 };
 
-/** A two-sided review card tied to a competency. */
 export interface Flashcard {
   id: string;
   front: string;
@@ -145,11 +114,6 @@ export interface Flashcard {
   competency: string;
 }
 
-/**
- * Spaced-repetition deck seeded from the weak areas. Static content only — the
- * scheduler state (ease/interval/due) is created at runtime inside the client
- * island, never here.
- */
 export const SAMPLE_FLASHCARDS: Flashcard[] = [
   {
     id: "f1",

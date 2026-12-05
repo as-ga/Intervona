@@ -10,12 +10,6 @@ import { cn } from "@/lib/cn";
 
 type Status = "idle" | "requesting" | "ok" | "denied" | "unsupported";
 
-/**
- * Microphone check. Requests `getUserMedia({audio:true})`, renders a live input
- * level meter from an AudioContext AnalyserNode, and reports pass/fail. All
- * browser-API access happens inside handlers/effects (never at render) so the
- * component SSRs cleanly. Streams + AudioContext are torn down on unmount.
- */
 export function DeviceCheck() {
   const messages = useMessages();
   const [status, setStatus] = useState<Status>("idle");
@@ -34,11 +28,9 @@ export function DeviceCheck() {
     ctxRef.current = null;
   }, []);
 
-  // Always clean up on unmount.
   useEffect(() => teardown, [teardown]);
 
   const start = useCallback(async () => {
-    // Feature-detect: absent on insecure (non-HTTPS) origins / old browsers.
     if (
       typeof navigator === "undefined" ||
       !navigator.mediaDevices?.getUserMedia
@@ -57,7 +49,6 @@ export function DeviceCheck() {
       const Ctor =
         window.AudioContext ?? (window as WindowWithWebkit).webkitAudioContext;
       if (!Ctor) {
-        // Mic works but no metering API — still a pass.
         setStatus("ok");
         return;
       }
@@ -71,7 +62,6 @@ export function DeviceCheck() {
 
       const tick = () => {
         analyser.getByteTimeDomainData(data);
-        // RMS deviation from the 128 midpoint → 0..1 input level.
         let sum = 0;
         for (let i = 0; i < data.length; i++) {
           const v = ((data[i] ?? 128) - 128) / 128;
@@ -92,8 +82,6 @@ export function DeviceCheck() {
   const bars = 16;
   const lit = Math.round(level * bars);
 
-  // Release the mic after a pass (or on demand): without this the browser's
-  // recording indicator stays lit while the user fills the rest of the form.
   function stop() {
     teardown();
     setLevel(0);

@@ -23,20 +23,11 @@ const RATINGS: { rating: Rating; label: string; variant: "out" | "ink" }[] = [
   { rating: "easy", label: "Easy", variant: "ink" },
 ];
 
-/**
- * Spaced-repetition review. Cards flip (front → back) via a CSS 3D transform —
- * no `motion` dependency. Rating a card runs the inline FSRS-like (SM-2)
- * scheduler in `lib/srs.ts` and advances to the next still-due card.
- *
- * Scheduler state lives in `useState`, seeded inside the initializer so the
- * clock is read on the client only (SSR-safe, no hydration mismatch).
- */
 export function Flashcards({
   cards = SAMPLE_FLASHCARDS,
 }: {
   cards?: Flashcard[];
 }) {
-  // Seed per-card SRS state once, on the client, off a single `now`.
   const [states, setStates] = useState<Record<string, SrsState>>(() => {
     const now = Date.now();
     const seed: Record<string, SrsState> = {};
@@ -47,7 +38,6 @@ export function Flashcards({
   const [flipped, setFlipped] = useState(false);
   const [reviewedThisSession, setReviewedThisSession] = useState(0);
 
-  // Cards still due "right now" (computed off the same instant we render).
   const now = Date.now();
   const dueIds = useMemo(
     () =>
@@ -68,14 +58,13 @@ export function Flashcards({
     setReviewedThisSession((n) => n + 1);
     setFlipped(false);
 
-    // Advance to the next card that is still due after this rating.
+    // Skip cards that are no longer due.
     const order = cards.map((c) => c.id);
     const start = (index + 1) % cards.length;
     for (let step = 0; step < cards.length; step++) {
       const i = (start + step) % cards.length;
       const id = order[i];
       if (!id) continue;
-      // The card we just rated is no longer due (we pushed it into the future).
       const st =
         id === current.id
           ? schedule(prev, rating, at)
@@ -85,7 +74,6 @@ export function Flashcards({
         return;
       }
     }
-    // None left due — park on the current index; the "all caught up" state shows.
     setIndex(index);
   }
 
@@ -124,7 +112,6 @@ export function Flashcards({
         </div>
       </header>
 
-      {/* Progress bar */}
       <div
         className="mb-4 h-1.5 w-full overflow-hidden rounded-full bg-line"
         role="progressbar"
@@ -163,7 +150,6 @@ export function Flashcards({
         </Card>
       ) : (
         <>
-          {/* Flip card. CSS 3D transform — no animation library. */}
           <div
             className="[perspective:1600px]"
             role="button"
@@ -183,7 +169,6 @@ export function Flashcards({
                 transform: flipped ? "rotateY(180deg)" : "rotateY(0deg)",
               }}
             >
-              {/* Front */}
               <div className="absolute inset-0 [backface-visibility:hidden]">
                 <Card className="flex h-full min-h-[220px] flex-col">
                   <CardContent className="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center">
@@ -199,7 +184,6 @@ export function Flashcards({
                   </CardContent>
                 </Card>
               </div>
-              {/* Back */}
               <div
                 className="absolute inset-0 [backface-visibility:hidden]"
                 style={{ transform: "rotateY(180deg)" }}
@@ -218,7 +202,6 @@ export function Flashcards({
             </div>
           </div>
 
-          {/* Rating row — only meaningful once the answer is shown. */}
           <div
             className={cn(
               "mt-4 grid grid-cols-4 gap-2 transition-opacity duration-200",

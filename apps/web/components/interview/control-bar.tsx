@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * <ControlBar> — the small, subtle live-interview controls (WP-2).
- *
- * Pure presentational: mute toggle + end-interview, driven entirely by props so
- * the LIVE container can wire real room controls and the PREVIEW container can
- * render the same chrome disabled. Restrained styling — a calm frosted bar.
- */
 
 import { Mic, MicOff, PhoneOff } from "lucide-react";
 import * as React from "react";
@@ -15,13 +8,10 @@ import { useMessages } from "@/lib/i18n/client";
 import { t } from "@/lib/i18n";
 
 export interface ControlBarProps {
-  /** True when the mic is publishing; false when muted. */
   micEnabled: boolean;
   onToggleMute: () => void;
   onEnd: () => void;
-  /** Disable all controls (preview / not connected). */
   disabled?: boolean;
-  /** True while the end action is in flight. */
   ending?: boolean;
   className?: string;
 }
@@ -35,8 +25,7 @@ export function ControlBar({
   className,
 }: ControlBarProps) {
   const messages = useMessages();
-  // Two-tap end: the first tap arms ("Tap again to end"), the second fires.
-  // Ending an interview mid-call is irreversible, and End sits next to Mute.
+  // Require a second click to prevent accidental disconnects.
   const [armed, setArmed] = React.useState(false);
   const armTimer = React.useRef<number | null>(null);
 

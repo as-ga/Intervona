@@ -1,4 +1,3 @@
-/** English message dictionary (English-first default). */
 export const en = {
   common: {
     appName: "Intervona",

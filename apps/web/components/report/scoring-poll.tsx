@@ -3,18 +3,6 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
-/**
- * Re-runs the server component (which re-fetches the session view) on an
- * interval while the session is still in flight, so the report flips to the
- * real result the moment it's ready — without the user refreshing.
- *
- * Polling is BOUNDED. A session only leaves its non-terminal state because
- * something else writes to it (the voice worker at shutdown, or the scoring
- * stage), and when that something is broken or was never running, an unbounded
- * poll spins forever behind a spinner that claims progress — the "Grading your
- * interview" hang in issue #67. After `stopAfterMs` the interval is cleared and
- * `stalledMessage` is shown, so a stuck pipeline looks stuck.
- */
 export function ScoringPoll({
   intervalMs = 2500,
   stopAfterMs = 120_000,

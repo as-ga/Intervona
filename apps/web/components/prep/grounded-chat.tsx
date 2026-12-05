@@ -23,7 +23,6 @@ const SUGGESTIONS = [
   "How do I show leadership beyond my team?",
 ];
 
-/** Sends study questions to the coach with optional interview context. */
 export function GroundedChat({
   sessionId,
   initialQuestion = "",
@@ -35,10 +34,8 @@ export function GroundedChat({
   const [input, setInput] = useState(initialQuestion);
   const [loading, setLoading] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
-  // Answer in the user's chosen language, not always English.
   const locale = useLocale();
 
-  // Keep the latest turn in view.
   useEffect(() => {
     scrollRef.current?.scrollTo({
       top: scrollRef.current.scrollHeight,

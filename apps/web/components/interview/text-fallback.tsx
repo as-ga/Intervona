@@ -1,13 +1,5 @@
 "use client";
 
-/**
- * <TextFallback> — the typed-answer accessibility fallback (WP-2).
- *
- * Not everyone can or wants to speak (noisy room, speech difference, mic issue).
- * This input lets the candidate submit a turn by text. Pure presentational: it
- * owns only its draft and calls `onSend(text)`. The LIVE container publishes the
- * text to the room data channel; in PREVIEW it is disabled with a hint.
- */
 
 import * as React from "react";
 import { SendHorizontal } from "lucide-react";

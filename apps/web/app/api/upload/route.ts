@@ -4,9 +4,6 @@ import { z } from "zod";
 import { presignS3Upload } from "@/lib/s3";
 import { isS3Configured } from "@/lib/env";
 
-// CV uploads only. Allowlist the document types the prep extractor can read
-// (markitdown handles PDF/DOCX); reject everything else so the bucket can't be
-// used as open file hosting.
 const ALLOWED_CONTENT_TYPES = new Set([
   "application/pdf",
   "application/x-pdf",
@@ -16,15 +13,12 @@ const ALLOWED_CONTENT_TYPES = new Set([
   "text/markdown",
 ]);
 
-// Hard ceiling on a presigned CV upload (bytes). A résumé is a few hundred KB;
-// 10 MB is generous headroom without inviting storage abuse.
+// Cap the upload size before signing.
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 const BodySchema = z.object({
   filename: z.string().min(1),
   content_type: z.string().min(1),
-  // Client reports the byte size so we can bound it and bind it into the
-  // signature; the presigned PUT then has to match it exactly.
   size: z.number().int().positive().max(MAX_UPLOAD_BYTES),
 });
 
@@ -49,9 +43,7 @@ export async function POST(request: Request) {
     );
   }
 
-  // Random, unguessable key segment (not a millisecond timestamp) so an
-  // uploaded CV can't be found by guessing the URL. Strip path separators from
-  // the display name we keep for readability.
+  // Use an unguessable key for uploaded CVs.
   const safeName = body.filename.replace(/[/\\]/g, "_").slice(0, 100);
   const key = `uploads/${randomUUID()}-${safeName}`;
 

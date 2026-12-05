@@ -1,16 +1,5 @@
 "use client";
 
-/**
- * <SessionTimer> — a calm mm:ss elapsed clock for the live interview (WP-2).
- *
- * Pure presentational: it owns only a tick interval and is driven by `running`.
- * The container starts it on *connect* (not on mount) by flipping `running`, so
- * it never ticks during the connecting/buffering phase. In preview (offline)
- * mode it renders a static `00:00`.
- *
- * Calm, restrained styling: mono, faint, hairline frosted chip — an interview is
- * already high-stress, so the clock is glanceable but never loud.
- */
 
 import * as React from "react";
 import { cn } from "@/lib/cn";
@@ -18,7 +7,6 @@ import { useMessages } from "@/lib/i18n/client";
 import { t } from "@/lib/i18n";
 
 export interface SessionTimerProps {
-  /** When true the clock ticks; flip on connect. Static 00:00 when false. */
   running: boolean;
   className?: string;
 }
@@ -32,13 +20,11 @@ function format(totalSeconds: number): string {
 export function SessionTimer({ running, className }: SessionTimerProps) {
   const messages = useMessages();
   const [seconds, setSeconds] = React.useState(0);
-  // Remember when the clock first started so a pause/resume keeps the total.
   const startedAtRef = React.useRef<number | null>(null);
   const baseRef = React.useRef(0);
 
   React.useEffect(() => {
     if (!running) {
-      // Freeze the accumulated total; clear the start marker.
       baseRef.current = seconds;
       startedAtRef.current = null;
       return;

@@ -8,15 +8,9 @@ import {
 export interface TranscriptTurn {
   question_id: string;
   question: string;
-  /** Candidate's answer transcript, or null if the question was not reached. */
   transcript: string | null;
 }
 
-/**
- * Per-question playback list: the question text and the candidate's answer
- * transcript. The "▶" is a visual affordance only — no real audio yet (recorded
- * playback lands later). Server component.
- */
 export function TranscriptSection({ turns }: { turns: TranscriptTurn[] }) {
   return (
     <Card>

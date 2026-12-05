@@ -49,18 +49,3 @@ export function CardContent({
 }: React.HTMLAttributes<HTMLDivElement>) {
   return <div className={cn("px-6 py-3", className)} {...props} />;
 }
-
-export function CardFooter({
-  className,
-  ...props
-}: React.HTMLAttributes<HTMLDivElement>) {
-  return (
-    <div
-      className={cn(
-        "px-6 pt-3 pb-6 flex items-center gap-3 border-t border-line",
-        className,
-      )}
-      {...props}
-    />
-  );
-}

@@ -15,14 +15,6 @@ const ACCENT = "#4338ca";
 const LINE = "#e7e3da";
 const MUTED = "#73737b";
 
-/**
- * Calm radar of competency scores on a fixed 0-5 domain. Client island —
- * recharts needs the DOM. The parent passes plain serializable
- * `competency_scores`; we map to recharts' row shape here.
- *
- * ResponsiveContainer collapses to 0 inside auto-height parents, so the wrapper
- * has an explicit height.
- */
 export function CompetencyChart({
   competencies,
 }: {

@@ -24,11 +24,6 @@ function Bullet({
   );
 }
 
-/**
- * Two-column strengths vs gaps. Strengths read in the "ok" tone; weaknesses and
- * the named weak competencies read in the accent tone, with a note that weak
- * areas route into the Prep Coach (WP-4). Server component.
- */
 export function StrengthsGaps({ scorecard }: { scorecard: ScoreCard }) {
   return (
     <div className="grid gap-4 md:grid-cols-2">

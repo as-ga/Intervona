@@ -6,15 +6,9 @@ import { cn } from "@/lib/cn";
 interface RevealProps {
   children: ReactNode;
   className?: string;
-  /** Stagger entrance, ms. */
   delay?: number;
 }
 
-/**
- * Scroll-reveal wrapper. Starts hidden (`.reveal`) and adds `.is-in` when it
- * scrolls into view. Reduced-motion users (and the `<noscript>` fallback in the
- * root layout) see content immediately.
- */
 export function Reveal({ children, className, delay }: RevealProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(false);

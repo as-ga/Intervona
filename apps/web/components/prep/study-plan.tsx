@@ -6,19 +6,12 @@ import { Eyebrow } from "@/components/ui/eyebrow";
 import { StatusChip } from "@/components/prep/status-chip";
 import { SAMPLE_STUDY_PLAN, type StudyModule } from "@/lib/sample-mastery";
 
-/**
- * The gap → path view: an ordered list of study modules built from the last
- * interview's weak competencies. Server component (no interactivity) — each
- * module is a card with its competency, mastery chip, "why it's here", and two
- * CTAs ("Start" to study, "Practice in a mock" to loop back into an interview).
- */
 export function StudyPlan({
   modules = SAMPLE_STUDY_PLAN,
   weakAreas,
   sessionId,
 }: {
   modules?: StudyModule[];
-  /** Weak competencies from the last interview, for the header tie-in. */
   weakAreas?: string[];
   sessionId?: string | null;
 }) {

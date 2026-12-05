@@ -31,11 +31,6 @@ function Stat({
   );
 }
 
-/**
- * Language & delivery report: fluency / clarity on the 0-5 scale, raw filler
- * count, plus the qualitative code-switching and pronunciation notes. Server
- * component.
- */
 export function LanguageReportCard({ report }: { report: LanguageReport }) {
   return (
     <Card>

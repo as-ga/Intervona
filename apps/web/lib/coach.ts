@@ -2,11 +2,6 @@ import type { CoachReply, Citation, Language } from "@intervona/shared";
 
 export type { CoachReply, Citation };
 
-/**
- * Ask the Study Coach a question. Calls the `/api/coach/chat` Next route, which
- * proxies to the agent and returns an answer with any citations and follow-ups.
- * Client-safe: relative fetch only, no server env.
- */
 export async function askCoach(
   query: string,
   lang: Language = "en",

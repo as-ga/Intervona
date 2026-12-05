@@ -2,7 +2,6 @@ import type { ScoreCard } from "@intervona/shared";
 import { cn } from "@/lib/cn";
 import { Eyebrow } from "@/components/ui/eyebrow";
 
-/** Find a competency score by a case-insensitive substring match. */
 function pick(scores: ScoreCard["competency_scores"], needle: string) {
   const n = needle.toLowerCase();
   return scores.find((c) => c.competency.toLowerCase().includes(n));
@@ -19,15 +18,9 @@ type Metric = {
   label: string;
   value: string;
   sub: string;
-  /** 0-5 fill for the hairline meter; null hides the meter. */
   fill: number | null;
 };
 
-/**
- * Bento grid: a tall serif "overall /5" hero on the left, a 2x2 of derived
- * top-metric cards on the right (Communication, Technical depth, STAR, Filler
- * words). Server component — pure render off the parsed ScoreCard.
- */
 export function ScoreBento({ scorecard }: { scorecard: ScoreCard }) {
   const cs = scorecard.competency_scores;
   const lr = scorecard.language_report;
@@ -65,7 +58,6 @@ export function ScoreBento({ scorecard }: { scorecard: ScoreCard }) {
 
   return (
     <div className="grid gap-4 md:grid-cols-3">
-      {/* Hero */}
       <div className="md:row-span-1 flex flex-col justify-between rounded-card border border-line bg-panel p-6 shadow-[0_1px_0_rgba(0,0,0,0.02),0_24px_48px_-28px_rgba(20,20,30,0.12)]">
         <Eyebrow>Overall</Eyebrow>
         <div className="mt-4 flex items-baseline gap-1">
@@ -79,7 +71,6 @@ export function ScoreBento({ scorecard }: { scorecard: ScoreCard }) {
         </p>
       </div>
 
-      {/* 2x2 metric tiles */}
       <div className="grid grid-cols-2 gap-4 md:col-span-2">
         {metrics.map((m) => (
           <div

@@ -3,7 +3,6 @@ import { cn } from "@/lib/cn";
 
 export interface SpinnerProps {
   className?: string;
-  /** Accessible label announced to screen readers. */
   label?: string;
 }
 

@@ -20,18 +20,12 @@ import {
 } from "@/lib/sample-mastery";
 import { MASTERY_LABEL, MASTERY_COLORS } from "@/components/prep/status-chip";
 
-/** Data carried by each custom mastery node. */
 type MasteryNodeData = {
   label: string;
   state: MasteryState;
 };
 type MasteryFlowNode = Node<MasteryNodeData, "mastery">;
 
-/**
- * Read-only mastery node, styled with the shared `MASTERY_COLORS` palette so it
- * matches the study-plan chips exactly. Handles are present (so prerequisite
- * edges connect) but rendered nearly invisible to keep the editorial calm.
- */
 function MasteryNodeComponent({ data }: NodeProps<MasteryFlowNode>) {
   const c = MASTERY_COLORS[data.state];
   return (
@@ -68,8 +62,7 @@ function MasteryNodeComponent({ data }: NodeProps<MasteryFlowNode>) {
   );
 }
 
-// Module-level constant — defining nodeTypes inline would remount on every
-// render and trip a React Flow warning.
+// Keep nodeTypes stable so React Flow does not remount nodes.
 const NODE_TYPES: NodeTypes = { mastery: MasteryNodeComponent };
 
 function toFlow(graph: MasteryGraph): {
@@ -103,11 +96,6 @@ function toFlow(graph: MasteryGraph): {
   return { nodes, edges };
 }
 
-/**
- * Read-only prerequisite map over the candidate's competency entities, colored
- * by mastery `state`. Calm, non-interactive (pan/zoom/selection off), fits the
- * editorial look. Fixed-height container — a zero-height parent renders nothing.
- */
 export function MasteryGraphView({
   graph = SAMPLE_MASTERY_GRAPH,
 }: {
@@ -156,7 +144,6 @@ export function MasteryGraphView({
         </ReactFlow>
       </div>
 
-      {/* Legend */}
       <div className="mt-3 flex flex-wrap gap-3">
         {(Object.keys(MASTERY_LABEL) as MasteryState[]).map((s) => {
           const c = MASTERY_COLORS[s];

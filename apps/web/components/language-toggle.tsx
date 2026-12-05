@@ -18,16 +18,11 @@ function readLocaleCookie(): Locale {
   return "en";
 }
 
-/**
- * Minimal locale switcher. Persists the choice in a `locale` cookie and
- * refreshes so server components re-render in the new language. English-first:
- * unset cookie resolves to EN.
- */
 export function LanguageToggle({ className }: { className?: string }) {
   const router = useRouter();
   const [locale, setLocale] = useState<Locale>("en");
 
-  // Read the cookie after mount so SSR markup stays stable (no hydration drift).
+  // Read the cookie after hydration.
   useEffect(() => {
     setLocale(readLocaleCookie());
   }, []);
