@@ -9,9 +9,7 @@ export const PrepRequestSchema = z.object({
   company: z.string(),
   practice_focus: z.string().max(200).optional(),
   language_mode: LanguageModeSchema,
-  // Owning user (Supabase auth uid). Optional so the offline/dev path (no auth)
-  // still validates; when present the agent stamps it on the `sessions` row so
-  // the report's RLS read (`auth.uid() = user_id`) can see the row.
+  // Optional owner ID retained for API compatibility.
   user_id: z.string().optional(),
 });
 export type PrepRequest = z.infer<typeof PrepRequestSchema>;
@@ -32,10 +30,6 @@ export const ScoreResponseSchema = z.object({
 });
 export type ScoreResponse = z.infer<typeof ScoreResponseSchema>;
 
-// `store_key` is the knowledge-store PARTITION key, not a user id: in the OSS
-// auth-free flow it is the `session_id` (the prep pipeline ingests under it and
-// the Study Coach retrieves with it). Named `store_key` so the contract doesn't
-// imply per-user stores that the OSS flow doesn't have.
 export const KbIngestRequestSchema = z.object({
   store_key: z.string(),
   files: z.array(z.string()),
