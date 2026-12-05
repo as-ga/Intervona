@@ -1,9 +1,4 @@
-"""``/api/coach`` — Study Coach plan + grounded chat (WP-4).
-
-``POST /api/coach/plan`` takes a ``ScoreCard`` (the client already holds it from
-the report) and returns a ``StudyPlan``. ``POST /api/coach/chat`` answers a
-learner question, grounded in the knowledge base.
-"""
+"""Study coach endpoints and session-aware coaching."""
 
 from __future__ import annotations
 

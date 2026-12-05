@@ -1,18 +1,4 @@
-"""Periodic transcript checkpoint for the live interview (durability).
-
-All persistence normally happens in the worker's shutdown callback. If the job
-process dies hard (OOM / SIGKILL / container eviction) that callback never runs
-and the whole interview is lost. :class:`TranscriptFlusher` mitigates this: it
-runs OFF the turn-critical path as a detached asyncio task (like
-:class:`~intervona_agent.live.guard.SessionGuard`) and, every ``interval``
-seconds, if the transcript has GROWN since the last checkpoint, calls an injected
-async ``flush`` to persist the current context + transcript. A crash then loses
-at most one interval of conversation instead of everything.
-
-It is duck-typed for testability: ``flush`` is any ``async (context, transcript)``
-callable and ``time_fn`` is injectable, so tests drive it with a fake recorder
-and a fake clock — no livekit, no network.
-"""
+"""Checkpoint the transcript when new turns arrive."""
 
 from __future__ import annotations
 
@@ -50,10 +36,7 @@ class TranscriptFlusher:
         self._last_len = 0
 
     def start(self) -> None:
-        """Launch the flusher as a detached background task (idempotent).
-
-        A non-positive interval disables it (start() becomes a no-op).
-        """
+        """Launch the flusher as a detached background task (idempotent)."""
         if self._interval <= 0:
             return
         if self._task is None:

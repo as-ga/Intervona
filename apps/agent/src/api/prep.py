@@ -1,10 +1,4 @@
-"""``POST /api/prep`` — kick off the prep pipeline for a CV + JD + company.
-
-Returns immediately with a ``session_id`` (status ``prep``); the heavy pipeline
-runs in a FastAPI ``BackgroundTask`` and the client polls ``GET /api/session/{id}``
-for progress + the final context. (Under Starlette's ``TestClient`` the background
-task runs to completion before the response is returned.)
-"""
+"""Prepare and persist interview questions from a CV and job description."""
 
 from __future__ import annotations
 
@@ -16,10 +10,7 @@ from shared_models import PrepRequest, PrepResponse
 
 router = APIRouter()
 
-# Route-level size ceilings (Starlette imposes NO default body limit). Enforced
-# here rather than as max_length on the shared contract models so the generated
-# JSON Schemas stay in TS<->Pydantic parity. cv_url is generous because the
-# offline path sends the whole CV as pasted text / a data: URL in this field.
+# Limit inputs at the route to keep wire schemas compatible.
 _MAX_CV_URL_LEN = 2_000_000  # ~1.5MB data-URL CV
 _MAX_JD_LEN = 200_000
 _MAX_COMPANY_LEN = 500

@@ -1,19 +1,4 @@
-"""Hard cost / duration guard for the live interview (Golden Rule #5).
-
-REQUIRES the optional ``livekit-agents`` extra at runtime (it is started from
-the worker), but its only hard dependency is ``asyncio`` + the livekit-free
-``state`` module: it talks to the running session through a tiny duck-typed
-surface (``say`` / ``shutdown``), so it is fully unit-testable with a fake
-session and a fake clock.
-
-The :class:`SessionGuard` runs OFF the turn-critical path as a fire-and-forget
-asyncio task (like :class:`~intervona_agent.live.director.Director`). It
-enforces two ceilings — wall-clock duration and total transcript turns — and,
-when either is reached, says a brief closing line and shuts the session down
-gracefully (draining), which triggers the worker's persist + score shutdown
-callback. The web layer caps interview *creation* per tier; this is the in-room
-backstop so a stalled or looping model can never run a voice session unbounded.
-"""
+"""Enforce interview duration and transcript limits."""
 
 from __future__ import annotations
 
@@ -35,10 +20,6 @@ _WRAP_UP_LINE = (
     "Thank you — your feedback will be ready shortly."
 )
 
-# Localized closing lines, keyed by primary-language code. The guard speaks this
-# via TTS, so it must match the interview's language (golden rule 3) — a
-# Vietnamese interview shouldn't end in English. Falls back to the English line
-# for any language not listed here.
 _WRAP_UP_LINES: dict[str, str] = {
     "en": _WRAP_UP_LINE,
     "hinglish": "Interview ka time khatam ho gaya hai. Hum yahin close karte hain — "
@@ -52,12 +33,7 @@ def wrap_up_line(language: str | None) -> str:
 
 
 class SessionGuard:
-    """Enforce hard duration/turn ceilings on a live session; never blocks a turn.
-
-    ``session`` only needs an async ``say(text)`` and a ``shutdown(*, drain)``
-    method (the livekit ``AgentSession`` surface), so tests can pass a fake.
-    ``time_fn`` defaults to :func:`time.monotonic` and is injectable for tests.
-    """
+    """End the session at the duration or turn limit."""
 
     def __init__(
         self,

@@ -1,10 +1,4 @@
-"""LLM adapter factory + real adapters (lazy-imported SDKs).
-
-``get_llm(settings)`` returns the deterministic :class:`MockLLM` unless an LLM
-provider is selected *and* its API key is present; otherwise it logs a warning
-and falls back to the mock. Real adapters import their SDK inside methods so the
-module imports cleanly with no SDK installed.
-"""
+"""Language model adapters with lazy provider imports."""
 
 from __future__ import annotations
 
@@ -22,19 +16,11 @@ if TYPE_CHECKING:
 
 log = get_logger(__name__)
 
-# Per-call ceiling so a stalled provider call can never hang a pipeline forever
-# (the prep graph's per-node try/except only fires once the call RETURNS).
 _DEFAULT_TIMEOUT_SEC = 90.0
 
 
 def _schema_prompt(system: str, schema: type) -> str:
-    """Append the JSON Schema to the system prompt (provider-agnostic).
-
-    Both Gemini's ``response_schema`` and OpenAI's strict structured outputs
-    reject free-form maps like our ``LocalizedText = dict[str, str]``
-    (additionalProperties), so the reliable cross-provider pattern is JSON mode
-    + the schema in the prompt + Pydantic validation of the result.
-    """
+    """Append the JSON Schema to the system prompt (provider-agnostic)."""
     schema_json = json.dumps(schema.model_json_schema())
     return (
         f"{system}\n\nReturn ONLY a single JSON value that conforms to this "
@@ -43,41 +29,21 @@ def _schema_prompt(system: str, schema: type) -> str:
 
 
 def _loads_json(text: str) -> Any:
-    """Parse JSON from an LLM response, tolerating ```json fences, stray prose, and
-    *trailing* "Extra data".
-
-    The keystone failure this fixes: the question planner has the largest schema,
-    so its real Gemini response is the biggest — and a complete JSON object was
-    sometimes FOLLOWED by extra content (a second object / trailing commentary).
-    Plain ``json.loads`` raises ``Extra data`` on that, and the old greedy
-    ``\\{.*\\}`` fallback spanned to the LAST brace (swallowing the trailing junk
-    into invalid JSON), so every plan silently fell back to the generic mock —
-    an interview that asks one question literally titled "mock". ``raw_decode``
-    returns the FIRST complete JSON value and ignores anything after it.
-    """
+    """Read the first complete JSON value after stripping reasoning and fences."""
     import re
 
     t = (text or "").strip()
-    # Strip reasoning blocks BEFORE looking for JSON. Local reasoning models
-    # (Qwen3 via Ollama) routinely return "<think>…</think>" inline in content,
-    # and the tolerant scan below takes the FIRST '{' it sees — so a brace
-    # anywhere in the model's scratchpad would be decoded instead of the answer.
-    # Cloud models don't emit these tags, so this is a no-op for them.
+    # Remove reasoning before scanning for the first JSON value.
     t = re.sub(r"<(think|thinking)>.*?</\1>", "", t, flags=re.DOTALL | re.IGNORECASE).strip()
-    # An unterminated block means the reply was cut off mid-thought; everything
-    # after the opening tag is scratchpad, never the answer.
+    # Discard reasoning truncated before its closing tag.
     t = re.sub(r"<(think|thinking)>.*\Z", "", t, flags=re.DOTALL | re.IGNORECASE).strip()
-    # Strip a wrapping ```json ... ``` / ``` ... ``` markdown fence, if present.
     if t.startswith("```"):
         t = re.sub(r"^```[^\n]*\n?", "", t)
         t = re.sub(r"\n?```\s*$", "", t).strip()
-    # Fast path: a single clean JSON value.
     try:
         return json.loads(t)
     except json.JSONDecodeError:
         pass
-    # Tolerant path: decode the first complete JSON value starting at the first
-    # '{' or '[', ignoring any trailing data (raw_decode is "Extra data"-safe).
     decoder = json.JSONDecoder()
     for i, ch in enumerate(t):
         if ch in "{[":
@@ -98,8 +64,6 @@ class GeminiLLM:
         model: str,
         timeout_sec: float = _DEFAULT_TIMEOUT_SEC,
     ) -> None:
-        # No default model: ids retire fast, so the current id lives in ONE
-        # place (Settings.gemini_model) and must be passed in explicitly.
         self._api_key = api_key
         self._model = model
         self._timeout = timeout_sec
@@ -126,8 +90,6 @@ class GeminiLLM:
         return resp.text or ""
 
     async def complete_json(self, *, system: str, user: str, schema: type) -> Any:
-        # JSON mode + schema-in-prompt (see _schema_prompt for why not
-        # ``response_schema``).
         client = self._client()
         resp = await asyncio.wait_for(
             client.aio.models.generate_content(
@@ -144,12 +106,7 @@ class GeminiLLM:
 
 
 class OpenAILLM:
-    """OpenAI — and any OpenAI-compatible server — via the ``openai`` SDK.
-
-    ``base_url`` is what makes the local path possible: pointed at Ollama's
-    ``/v1`` it drives the whole prep/post pipeline with no cloud key. See
-    :class:`OllamaLLM`.
-    """
+    """OpenAI — and any OpenAI-compatible server — via the ``openai`` SDK."""
 
     def __init__(
         self,
@@ -161,8 +118,6 @@ class OpenAILLM:
         max_tokens: int | None = None,
         ollama_options: bool = False,
     ) -> None:
-        # No default model — see GeminiLLM.__init__; Settings.openai_model is
-        # the single source of truth.
         self._api_key = api_key
         self._model = model
         self._timeout = timeout_sec
@@ -216,21 +171,7 @@ class OpenAILLM:
 
 
 class OllamaLLM(OpenAILLM):
-    """A local Ollama server through its OpenAI-compatible ``/v1`` endpoint.
-
-    Ollama needs no credential, so a non-empty placeholder key is passed (the
-    SDK requires *something*). Behaviourally this differs from the cloud path in
-    one way that matters: **it retries once when the response doesn't parse.**
-
-    Why only here. Small local models are markedly worse at emitting strict JSON
-    than Gemini/GPT, and this pipeline's largest schema (``QuestionPlan``) is
-    also its keystone — when it fails, ``prep.nodes.question_planner`` silently
-    swaps in the generic mock plan and the candidate sits through an interview
-    whose questions are titled "mock". That exact failure has shipped before.
-    One cheap retry with a blunter instruction converts most near-misses
-    (a stray preamble, a truncated trailing brace) into a usable plan; the cloud
-    adapters stay single-shot so their latency and cost are unchanged.
-    """
+    """Retry responses that fail JSON parsing or validation."""
 
     _RETRY_NUDGE = (
         "Your previous reply could not be parsed as JSON. Reply with the JSON "
@@ -264,9 +205,6 @@ def get_llm(settings: Settings) -> LLMAdapter:
         log.warning("llm_provider=openai but openai_api_key is missing; using MockLLM.")
         return MockLLM()
     if provider in {"ollama", "vllm", "llamacpp", "lmstudio", "local"}:
-        # Local: a base URL takes the place of an API key. Everything else in
-        # the factory contract is unchanged — missing config still degrades to
-        # the mock rather than failing the pipeline.
         if settings.ollama_base_url:
             return OllamaLLM(
                 settings.local_api_key,

@@ -1,23 +1,4 @@
-"""The base live interviewer :class:`Agent` and its turn-path tools.
-
-REQUIRES the optional ``livekit-agents`` extra (``uv sync --extra livekit``);
-imports ``livekit.agents`` at load time, so it is imported lazily by the worker
-and NOT by ``live/__init__.py`` (offline ``import ...live.state`` stays clean).
-
-Design rules (project golden rule #2: keep the live loop lean):
-- The prompt injects ONLY the compact candidate summary + the current question +
-  recent turns — never the whole CV / JD / company intel.
-- ``@function_tool`` methods mutate the local :class:`InterviewUserdata` ONLY.
-  No network / DB on the turn path; persistence + scoring happen on shutdown
-  (see ``worker.py``).
-- Handoffs return a fresh persona agent (``CodingRoundAgent`` / ``BehavioralAgent``)
-  to switch styles natively while keeping the same session userdata. Personas
-  subclass ``Interviewer`` (tools are per-agent in livekit-agents 1.x) and get
-  the running ``chat_ctx`` so the conversation history survives the handoff.
-- The flat ``ud.transcript`` log is fed by the worker's ``conversation_item_added``
-  listener (real STT/agent turns) — tools no longer write to it, so answers are
-  captured even when the model forgets to call ``save_answer``.
-"""
+"""Live interview package."""
 
 from __future__ import annotations
 
@@ -77,21 +58,11 @@ class Interviewer(Agent):
             instructions = f"{instructions}\n\n{extra_instructions}"
         kwargs = {}
         if chat_ctx is not None:
-            # Only forward when given: Agent distinguishes NOT_GIVEN from None.
             kwargs["chat_ctx"] = chat_ctx
         super().__init__(instructions=instructions, **kwargs)
 
     async def on_enter(self) -> None:
-        """Open the interview proactively: greet the candidate and ask Q1.
-
-        LiveKit calls this when the agent becomes the active speaker. Without it
-        the agent stays silent until the candidate speaks first (the avatar sits
-        on its idle loop). We drive the first turn with ``generate_reply``
-        (synchronous in livekit-agents 1.x — returns a SpeechHandle) using the
-        lean context already in the system prompt; subsequent turns flow through
-        the tools. Round personas override this opener with a round transition
-        (see ``handoffs.py``), so the greeting fires only for the base interviewer.
-        """
+        """Open the interview proactively: greet the candidate and ask Q1."""
         ud = self.session.userdata
         primary = ud.ctx.plan.language_mode.primary
         q = state.current_question(ud)
@@ -118,11 +89,7 @@ class Interviewer(Agent):
         started_at: str = "",
         ended_at: str = "",
     ) -> str:
-        """Record the candidate's answer to the current question.
-
-        Call this once the candidate has finished answering, BEFORE
-        get_next_question. ``answer`` is the candidate's spoken answer text.
-        """
+        """Record the candidate's answer to the current question."""
         ud = context.userdata
         record = state.save_answer(
             ud, transcript=answer, started_at=started_at, ended_at=ended_at
@@ -130,12 +97,7 @@ class Interviewer(Agent):
         return f"Saved answer for question {record.question_id}."
 
     async def _refresh_instructions(self, ud: InterviewUserdata) -> None:
-        """Re-sync the system prompt with the advanced cursor (best-effort).
-
-        Without this the prompt keeps saying "Current question to ask: <Q1>" for
-        the whole interview, contradicting the tool-returned questions. Never
-        allowed to break a turn.
-        """
+        """Re-sync the system prompt with the advanced cursor (best-effort)."""
         try:
             await self.update_instructions(build_instructions(ud))
         except Exception:  # noqa: BLE001, S110 - prompt refresh must never break a turn
@@ -171,12 +133,7 @@ class Interviewer(Agent):
     async def get_difficulty_hint(
         self, context: RunContext[InterviewUserdata]
     ) -> str:
-        """Advisory hint on whether to go harder/easier, advance, or wrap.
-
-        OPTIONAL and non-binding: consult it only if you're unsure how to pace the
-        current section. It is computed locally from answers already given (no
-        network, no blocking) and never changes the question cursor.
-        """
+        """Advisory hint on whether to go harder/easier, advance, or wrap."""
         return state.difficulty_hint(context.userdata)
 
     @function_tool
@@ -196,13 +153,7 @@ class Interviewer(Agent):
 
     @function_tool
     async def end_interview(self, context: RunContext[InterviewUserdata]) -> str:
-        """End the interview session AFTER saying goodbye.
-
-        Call this once you have thanked the candidate and said the report is on
-        its way. It drains the current speech, then closes the session — which
-        triggers the worker's persist + score shutdown path. Without it a
-        finished interview idles until the hard duration guard trips.
-        """
+        """End the interview session AFTER saying goodbye."""
         try:
             self.session.shutdown(drain=True)
         except Exception:  # noqa: BLE001, S110 - closing must never raise into the turn

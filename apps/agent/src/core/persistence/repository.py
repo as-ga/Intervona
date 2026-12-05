@@ -10,10 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from api.views import SessionView
-from core.logging import get_logger
-from shared_models import AnswerRecord, InterviewContext, PrepRequest, ScoreCard
-
-log = get_logger(__name__)
+from shared_models import InterviewContext, PrepRequest, ScoreCard
 
 
 class Base(DeclarativeBase):
@@ -45,9 +42,7 @@ class SessionRow(Base):
 class SessionRepository(Protocol):
     async def create_session(self, req: PrepRequest) -> str: ...
     async def save_context(self, session_id: str, ctx: InterviewContext) -> None: ...
-    async def load_context(self, session_id: str) -> InterviewContext | None: ...
     async def update_status(self, session_id: str, status: str) -> None: ...
-    async def append_answer(self, session_id: str, a: AnswerRecord) -> None: ...
     async def save_scorecard(self, session_id: str, sc: ScoreCard) -> None: ...
     async def save_transcript(self, session_id: str, turns: list[dict]) -> None: ...
     async def save_coach_transcript(self, session_id: str, turns: list[dict]) -> None: ...
@@ -105,27 +100,10 @@ class SQLAlchemyRepository:
             row.context = ctx.model_dump()
             await session.commit()
 
-    async def load_context(self, session_id: str) -> InterviewContext | None:
-        async with await self._session() as session:
-            row = await self._get_row(session, session_id)
-            if not row.context:
-                return None
-            return InterviewContext.model_validate(row.context)
-
     async def update_status(self, session_id: str, status: str) -> None:
         async with await self._session() as session:
             row = await self._get_row(session, session_id)
             row.status = status
-            await session.commit()
-
-    async def append_answer(self, session_id: str, answer: AnswerRecord) -> None:
-        async with await self._session() as session:
-            row = await self._get_row(session, session_id)
-            row.answers = list(row.answers or []) + [answer.model_dump()]
-            if row.context:
-                ctx = InterviewContext.model_validate(row.context)
-                ctx.answers.append(answer)
-                row.context = ctx.model_dump()
             await session.commit()
 
     async def save_scorecard(self, session_id: str, scorecard: ScoreCard) -> None:

@@ -1,16 +1,4 @@
-"""Prompt builders for the WP-7 scoring pipeline.
-
-English-first: every system prompt is in English. The post phase is
-latency-tolerant, so prompts here can be richer than the live agent's. Each
-builder returns a ``(system, user)`` tuple whose ``user`` payload is a compact,
-model-readable summary of the relevant interview state (question + rubric +
-candidate answer), keeping each call self-contained.
-
-The mock LLM ignores prompt content entirely, so these strings only matter once
-a real provider is wired; the deterministic offline behaviour comes from the
-post modules overriding the structurally-significant fields themselves (e.g.
-``competency`` and ``level`` in the evaluator).
-"""
+"""Prompt builders for scoring and feedback."""
 
 from __future__ import annotations
 
@@ -39,18 +27,11 @@ def _rubric_lines(rubric: list[RubricItem]) -> str:
     )
 
 
-# --- competency evaluation ---------------------------------------------------
-
-
 def evaluate_answer_prompts(
     question: PlannedQuestion,
     answer_transcript: str | None,
 ) -> tuple[str, str]:
-    """System/user prompts to score one answer against its question rubric.
-
-    ``answer_transcript`` is ``None`` when the candidate never answered the
-    question; the prompt asks for a low, evidence-light score in that case.
-    """
+    """System/user prompts to score one answer against its question rubric."""
     system = (
         "You are a rigorous, fair interview assessor. Score the candidate's answer "
         "to a single interview question against the provided rubric on a 0-5 scale "
@@ -74,24 +55,13 @@ def evaluate_answer_prompts(
     return system, user
 
 
-# --- adversarial score verification ------------------------------------------
-
-
 def verify_score_prompts(
     competency: str,
     evidence: str,
     score: float,
     transcript_excerpt: str = "",
 ) -> tuple[str, str]:
-    """System/user prompts for a second, adversarial pass over a low/borderline score.
-
-    Asks a sceptical reviewer whether the original 0-5 ``score`` for ``competency``
-    is justified — grounded in the candidate's ACTUAL answer transcript when
-    available, not only the first pass's own evidence summary (judging evidence
-    written by the model under audit is circular). The post module clamps the
-    result and re-derives the band, so only the numbers and the boolean verdict
-    are trusted here.
-    """
+    """System/user prompts for a second, adversarial pass over a low/borderline score."""
     system = (
         "You are a sceptical second reviewer auditing an interview score for "
         "over- or under-scoring. Given one competency, the candidate's actual "
@@ -118,9 +88,6 @@ def verify_score_prompts(
     return system, user
 
 
-# --- language coaching -------------------------------------------------------
-
-
 def language_coach_prompts(transcript: str, primary_language: str) -> tuple[str, str]:
     """System/user prompts to assess spoken-language quality across the interview."""
     system = (
@@ -136,9 +103,6 @@ def language_coach_prompts(transcript: str, primary_language: str) -> tuple[str,
         f"FULL INTERVIEW TRANSCRIPT (candidate turns):\n{transcript or '(no transcript captured)'}"
     )
     return system, user
-
-
-# --- model answers -----------------------------------------------------------
 
 
 def model_answer_prompts(
@@ -168,19 +132,12 @@ def model_answer_prompts(
     return system, user
 
 
-# --- report synthesis --------------------------------------------------------
-
-
 def report_summary_prompts(
     ctx: InterviewContext,
     competency_lines: str,
     overall_score: float,
 ) -> tuple[str, str]:
-    """System/user prompts to synthesize the narrative parts of the scorecard.
-
-    Produces the free-text strengths / weaknesses / next_steps / summary; the
-    structured numeric fields are assembled deterministically by ``report``.
-    """
+    """System/user prompts to synthesize the narrative parts of the scorecard."""
     system = (
         "You are an interview coach writing the candidate's feedback report. Given the "
         "per-competency scores and the role, produce: a list of concrete strengths, a "

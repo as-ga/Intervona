@@ -51,13 +51,7 @@ def _missing_context_scorecard(session_id: str) -> ScoreCard:
 
 
 def _no_answers_scorecard(session_id: str) -> ScoreCard:
-    """A valid, empty scorecard for a session that has a context but NO answers.
-
-    Returned (not persisted) so a direct ``/api/score`` caller always gets a
-    well-formed body. The session is flagged ``no_answers`` instead of
-    ``complete`` so the report can show an honest empty state rather than a
-    misleading all-zeros card.
-    """
+    """A valid, empty scorecard for a session that has a context but NO answers."""
     return ScoreCard(
         overall_score=0.0,
         competency_scores=[],
@@ -99,13 +93,7 @@ def _degraded_scorecard(
     comp_scores: list[CompetencyScore],
     lang_report: LanguageReport,
 ) -> ScoreCard:
-    """A valid ScoreCard assembled WITHOUT the LLM narrative.
-
-    Used when report generation (the narrative + model-answer LLM calls) fails
-    but competency scoring and/or the language report succeeded. Preserves the
-    numbers already computed so a transient model error never discards a
-    completed interview's work.
-    """
+    """A valid ScoreCard assembled WITHOUT the LLM narrative."""
     return ScoreCard(
         overall_score=_overall_score(comp_scores),
         competency_scores=comp_scores,
@@ -125,11 +113,7 @@ def _degraded_scorecard(
 
 
 async def _guarded(coro, *, label: str, timeout: float):
-    """Await ``coro`` with a timeout; on ANY error return ``None`` to fall back.
-
-    The scoring pipeline is latency-tolerant but must never let one transient
-    provider error or hang destroy a completed interview's scorecard.
-    """
+    """Await ``coro`` with a timeout; on ANY error return ``None`` to fall back."""
     try:
         return await asyncio.wait_for(coro, timeout=timeout)
     except Exception:
@@ -137,11 +121,7 @@ async def _guarded(coro, *, label: str, timeout: float):
         return None
 
 
-# Per-session scoring locks. Scoring is triggered from the API process (both the
-# worker's shutdown POST /api/score and a report page opening land here), so an
-# in-process lock serializes the common concurrent case and prevents two runs of
-# the paid LLM pipeline racing to overwrite the same scorecard. Keyed by session
-# id; created lazily.
+# Serialize concurrent score requests for the same session.
 _scoring_locks: dict[str, asyncio.Lock] = {}
 
 
@@ -154,25 +134,12 @@ def _scoring_lock(session_id: str) -> asyncio.Lock:
 
 
 async def run_score(req: ScoreRequest, deps: Deps) -> ScoreCard:
-    """Score an interview session and return (and persist) its ``ScoreCard``.
-
-    Each stage (evaluate / coach / report) is individually guarded with a
-    timeout and a structured fallback, so a transient provider failure degrades
-    the scorecard rather than raising (which would 500 the API and leave the
-    session stuck mid-scoring). Whenever a context exists the resulting card is
-    persisted and the session is marked ``complete``.
-    """
-    # Serialize concurrent scorings of the same session (see _scoring_locks): the
-    # loser waits and then hits the idempotency short-circuit below instead of
-    # re-running the pipeline.
+    """Score a completed interview with fallbacks for failed stages."""
     async with _scoring_lock(req.session_id):
         return await _run_score_locked(req, deps)
 
 
 async def _run_score_locked(req: ScoreRequest, deps: Deps) -> ScoreCard:
-    # Idempotency: scoring re-runs the full paid LLM pipeline, so a retry /
-    # double-click against an already-scored session returns the persisted card
-    # instead of re-billing and overwriting it.
     view = await deps.repo.get_session_view(req.session_id)
     if view is not None and view.status == "complete" and view.scorecard is not None:
         log.info(
@@ -181,20 +148,10 @@ async def _run_score_locked(req: ScoreRequest, deps: Deps) -> ScoreCard:
 
     ctx = view.context if view else None
     if ctx is None:
-        # No context to score. Returning (rather than persisting) is correct for
-        # both an unknown session (nothing to write) and a prep-errored session
-        # (don't overwrite its "error" status with "complete").
         return _missing_context_scorecard(req.session_id)
 
-    # An answer only counts if it carries a non-empty transcript: the live
-    # save_answer tool can record empty or unmatched answers that would pass a
-    # bare list-truthiness check yet be unscorable (-> blank "complete" card).
+    # Empty transcripts do not count as answers.
     if not any((a.transcript or "").strip() for a in ctx.answers):
-        # A context exists but no answers were captured (interview ended before
-        # any question was answered, or answers never persisted). Do NOT run the
-        # LLM scoring stages or mark the session "complete" with a blank card —
-        # that yields a misleading all-zeros report. Flag it "no_answers" so the
-        # UI shows an honest empty state, and persist NO scorecard.
         log.info(
             "post: session %s has no answers; skipping scoring (no_answers)", req.session_id)
         await deps.repo.update_status(req.session_id, "no_answers")
@@ -202,25 +159,16 @@ async def _run_score_locked(req: ScoreRequest, deps: Deps) -> ScoreCard:
 
     timeout = deps.settings.score_stage_timeout_sec
 
-    # Trace the scoring work so `intervona traces` and GET /api/traces show
-    # per-stage spans + LLM calls for this session. No-op when disabled.
     with start_trace("score", session_id=req.session_id):
         with start_span("post.evaluate"):
             comp_scores = await _guarded(evaluate(ctx, deps), label="evaluate", timeout=timeout)
         if comp_scores is None:
-            # The WHOLE evaluate stage failed for an interview that HAS answers
-            # (per-question failures are isolated inside evaluate; None means the
-            # stage itself died). Persisting a zero-score card as "complete" would
-            # misreport an answered interview as scoring 0 — mark the session
-            # errored (retriable: a later /api/score re-runs from the same context)
-            # and return a well-formed card without persisting it.
+            # Leave failed evaluations retriable without saving a zero score.
             log.error(
                 "post: evaluate stage failed for %s; marking error (no card persisted)", req.session_id)
             await deps.repo.update_status(req.session_id, "error")
             return _degraded_scorecard(ctx, [], _fallback_language_report())
 
-        # Optional adversarial calibration pass (gated, OFF by default). Guarded so a
-        # verifier failure leaves the evaluated scores untouched rather than degrading.
         if deps.settings.enable_score_verifier:
             with start_span("post.verify"):
                 verified = await _guarded(

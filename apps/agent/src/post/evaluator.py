@@ -1,19 +1,4 @@
-"""Competency evaluation for the WP-7 scoring pipeline.
-
-For every planned question we score the candidate's matching answer against the
-question's rubric, producing one :class:`CompetencyScore`. Two things are pinned
-deterministically rather than trusted to the model, because they carry the
-loop contract:
-
-* ``competency`` is forced to the question's ``target_competency`` (so the
-  scorecard's competencies map back onto the plan and, downstream, onto the
-  Prep Coach's shared entity space).
-* ``level`` is derived from the numeric ``score`` via :func:`level_for_score`,
-  so the band always agrees with the number.
-
-When several questions share one ``target_competency`` their scores are merged
-by averaging, and the merged band is re-derived from the averaged score.
-"""
+"""Score answered questions and aggregate results by competency."""
 
 from __future__ import annotations
 
@@ -31,8 +16,6 @@ if TYPE_CHECKING:
 
 log = get_logger(__name__)
 
-# Bound concurrent per-question LLM calls: parallel enough to fit the stage
-# timeout on long interviews, small enough to stay under provider rate limits.
 _MAX_CONCURRENT_SCORING = 4
 
 
@@ -62,11 +45,7 @@ async def _score_question(
     answer: AnswerRecord,
     deps: Deps,
 ) -> CompetencyScore:
-    """Score a single answered question, forcing competency + deriving level.
-
-    Unanswered questions never reach here — ``evaluate`` skips them (a
-    competency we never probed must not read as weak; see its docstring).
-    """
+    """Score a single answered question, forcing competency + deriving level."""
     system, user = evaluate_answer_prompts(question, answer.transcript)
     raw = await deps.llm.complete_json(system=system, user=user, schema=CompetencyScore)
 
@@ -111,21 +90,7 @@ def _merge_by_competency(scores: list[CompetencyScore]) -> list[CompetencyScore]
 
 
 async def evaluate(ctx: InterviewContext, deps: Deps) -> list[CompetencyScore]:
-    """Score every planned question and return de-duplicated competency scores.
-
-    Each ``CompetencyScore.competency`` equals the corresponding question's
-    ``target_competency`` — the mapping the report and the Prep Coach loop rely
-    on. Questions that were never answered (no record, or an empty transcript)
-    are SKIPPED rather than scored ``0.0``: a competency we never probed must
-    not read as a weak one (that would poison ``overall_score`` and tell the
-    Prep Coach to teach something the interview simply didn't reach). The
-    fraction actually covered is reported separately as ``ScoreCard.coverage_pct``.
-
-    Per-question failures are ISOLATED: one failed/malformed LLM call drops that
-    question's score (logged) instead of wiping the whole stage — a transient
-    provider error on question 7 must not discard questions 1-6. Calls run
-    concurrently (bounded) so long interviews fit inside the stage timeout.
-    """
+    """Score answered questions and isolate failures per question."""
     by_question = _answers_by_question(ctx)
     answered = [
         (question, by_question[question.id])
@@ -147,8 +112,5 @@ async def evaluate(ctx: InterviewContext, deps: Deps) -> list[CompetencyScore]:
     results = await asyncio.gather(*(_score_one(q, a) for q, a in answered))
     raw_scores = [r for r in results if r is not None]
     if answered and not raw_scores:
-        # Every per-question call failed — that is a stage failure, not a
-        # legitimately empty result; raise so run_score's guard degrades instead
-        # of persisting a zero-score "complete" card for an answered interview.
         raise RuntimeError("evaluator: all per-question scoring calls failed")
     return _merge_by_competency(raw_scores)

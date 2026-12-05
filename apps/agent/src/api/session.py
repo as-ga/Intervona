@@ -1,14 +1,4 @@
-"""Session routes: the session view + the worker's live-result write-back.
-
-``GET /api/session/{id}`` returns a :class:`SessionView` (status, completed prep
-steps, input-quality warnings, and the :class:`InterviewContext` once ready).
-Unknown ids → 404.
-
-``POST /api/session/{id}/live-result`` is the INTERNAL write path the voice
-worker uses at shutdown. Writing through this endpoint lands the result in the
-SQLAlchemy store the API reads. (Like every route, it is session-id
-capability-guarded: ids are unguessable uuid4.)
-"""
+"""Read session state and accept results from the voice worker."""
 
 from __future__ import annotations
 
@@ -25,23 +15,17 @@ router = APIRouter()
 
 
 class LiveResultRequest(BaseModel):
-    """Worker→API write-back: the post-interview context + verbatim transcript.
-
-    API-internal (both ends are Python), so it lives here — NOT in
-    ``shared_models`` — keeping the TS↔Pydantic parity registry untouched.
-    """
+    """Worker→API write-back: the post-interview context + verbatim transcript."""
 
     model_config = ConfigDict(extra="forbid")
     context: InterviewContext
     transcript: list[dict] = Field(default_factory=list)
-    # Optional terminal hint ("no_answers" when the interview captured nothing).
     status: str | None = None
 
 
 _ALLOWED_LIVE_STATUSES = {"no_answers", "error"}
 
-# Once a session reaches one of these it is done; a late/replayed live-result
-# write must not be able to overwrite a scored interview's history.
+# Late worker checkpoints cannot overwrite a terminal session.
 _TERMINAL_STATUSES = {"complete", "no_answers", "error", "rejected"}
 
 
@@ -62,9 +46,6 @@ async def post_live_result(session_id: str, req: LiveResultRequest) -> dict:
     view = await deps.repo.get_session_view(session_id)
     if view is None:
         raise HTTPException(status_code=404, detail="Unknown session_id")
-    # Refuse to rewrite a session that has already reached a terminal state:
-    # the transcript/answers are final once scored, and a replayed or forged
-    # write must not be able to mutate them.
     if view.status in _TERMINAL_STATUSES:
         raise HTTPException(
             status_code=409, detail=f"Session already {view.status}"

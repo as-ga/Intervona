@@ -1,1 +1,1 @@
-"""Provider adapters (LLM, search, embeddings) behind protocols with mocks."""
+"""Provider adapters (LLM and search) behind protocols with mocks."""

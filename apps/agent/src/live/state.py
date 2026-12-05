@@ -1,18 +1,4 @@
-"""Pure, livekit-free state machine for the live interview loop.
-
-This module is the testable heart of WP-5. It deliberately imports NOTHING from
-``livekit`` so it works with the optional ``livekit-agents`` extra absent — the
-worker and agent personas (``interviewer``/``handoffs``/``director``) wrap these
-functions but live in livekit-coupled modules.
-
-:class:`InterviewUserdata` is the per-session state carried through the call. The
-``InterviewContext`` it wraps owns the authoritative cursor (``ctx.cursor``) and
-answer log (``ctx.answers``); the functions below are thin, deterministic
-operations over it. The ``transcript`` field is a flat running log of turns the
-worker persists on shutdown. Timestamps are caller-supplied ISO-8601 strings
-(see :class:`intervona_agent.shared_models.AnswerRecord`); nothing here reads
-the clock or uses randomness, so it is fully reproducible in tests.
-"""
+"""Interview cursor, transcripts, and difficulty recommendations."""
 
 from __future__ import annotations
 
@@ -22,36 +8,22 @@ from typing import TYPE_CHECKING, Literal
 from shared_models import AnswerRecord
 
 if TYPE_CHECKING:
-    from shared_models import InterviewContext, PlannedQuestion, ScoreCard, Section
+    from shared_models import InterviewContext, PlannedQuestion, Section
 
-# A directional hint the live model MAY consider when adapting question depth.
-# Purely advisory: nothing here moves the cursor or mutates interview state.
+# Difficulty recommendations never move the interview cursor.
 Recommendation = Literal["harder", "easier", "advance", "wrap"]
 
-# Deterministic answer-substance thresholds (word counts of the saved answer
-# transcript). Mid-call we have no rubric scores yet, so substance is the
-# strongest reproducible signal of how the candidate is coping with the section.
 _THIN_WORDS = 12
 _RICH_WORDS = 80
-# Planned difficulty is on the documented 1-5 band; only suggest "harder" when
-# there is a higher rung left to climb to.
 _MAX_DIFFICULTY = 5
 
-# Minimum substance (word count) for a transcript-recovered answer — reuses the
-# _THIN_WORDS difficulty threshold. Below it, a question's user speech is small
-# talk or fragments (the reply to the greeting, "yes", "thanks, goodbye"), not
-# an answer: recovering it would fire the full LLM scoring pipeline on junk and
-# produce a misleading near-zero report instead of the honest no_answers state.
+# Short greetings and acknowledgments do not count as recovered answers.
 _MIN_RECOVERED_WORDS = _THIN_WORDS
 
 
 @dataclass
 class InterviewUserdata:
-    """Mutable per-session state for one live interview.
-
-    ``ctx`` is the source of truth (cursor + answers live on it). ``transcript``
-    is a flat ``[{"role", "text"}]`` log the worker flushes on shutdown.
-    """
+    """Mutable per-session state for one live interview."""
 
     ctx: InterviewContext
     session_id: str
@@ -90,12 +62,7 @@ def save_answer(
     started_at: str,
     ended_at: str,
 ) -> AnswerRecord:
-    """Record the candidate's answer to the *current* question.
-
-    Appends a new :class:`AnswerRecord` (keyed by the current question's id) to
-    ``ud.ctx.answers`` and returns it. No-ops to a synthetic record only when the
-    cursor is past the end; callers should normally have a current question.
-    """
+    """Record the candidate's answer to the *current* question."""
     q = current_question(ud)
     question_id = q.id if q is not None else ""
     record = AnswerRecord(
@@ -109,16 +76,9 @@ def save_answer(
 
 
 def next_section(ud: InterviewUserdata) -> PlannedQuestion | None:
-    """Advance the cursor to the first question whose section differs from the
-    current one, and return it (or ``None`` if there is no later section).
-
-    Skips the remainder of the current section. If already past the end, the
-    cursor is left at the end and ``None`` is returned.
-    """
     questions = ud.ctx.plan.questions
     starting_section = current_section(ud)
 
-    # Already past the end -> nothing to advance to.
     if starting_section is None:
         ud.ctx.cursor = len(questions)
         return None
@@ -131,12 +91,7 @@ def next_section(ud: InterviewUserdata) -> PlannedQuestion | None:
 
 
 def add_turn(ud: InterviewUserdata, role: str, text: str) -> None:
-    """Append a turn to the flat running transcript log.
-
-    Each turn is tagged with the question active at the time it was spoken so
-    :func:`reconstruct_answers` can recover unsaved answers on shutdown. An
-    empty ``question_id`` means the cursor was already past the planned end.
-    """
+    """Append a turn to the flat running transcript log."""
     q = current_question(ud)
     ud.transcript.append(
         {"role": role, "text": text, "question_id": q.id if q is not None else ""}
@@ -144,35 +99,7 @@ def add_turn(ud: InterviewUserdata, role: str, text: str) -> None:
 
 
 def reconstruct_answers(ud: InterviewUserdata) -> int:
-    """Recover unsaved answers from the verbatim transcript (shutdown fallback).
-
-    ``ctx.answers`` is normally filled by the model calling the ``save_answer``
-    tool — but the model can forget, and the candidate can hang up mid-question
-    before the tool ever fires. Both used to silently drop everything the
-    candidate said, flipping the session to ``no_answers`` ("no report") even
-    though the transcript held real answers.
-
-    For every question id that has user speech in the transcript but no
-    substantive saved answer, join that question's user turns into a new
-    :class:`AnswerRecord` (verbatim STT text, blank timestamps). Saved answers
-    are never touched. Returns the number of records added.
-
-    Guards:
-
-    * Substance gate: a question's joined speech must reach
-      ``_MIN_RECOVERED_WORDS`` words. Greeting small talk and one-word
-      acknowledgements stay unrecovered, so a contentless call keeps its
-      honest ``no_answers`` state instead of getting a junk scorecard.
-    * "Saved" matches the scorers' last-wins indexing (``{a.question_id: a}``):
-      a question only counts as saved if its LAST record has substance, so a
-      trailing ``save_answer("")`` cannot simultaneously void a question and
-      block its recovery.
-
-    Known residual: a candidate continuing their previous answer after the
-    cursor has advanced is tagged with the new question's id (cross-question
-    contamination). livekit-agents 1.5.x commits the user turn before tool
-    execution, so this only occurs on genuinely overlapping speech.
-    """
+    """Recover substantive answers that the model never saved."""
     last_by_qid: dict[str, AnswerRecord] = {}
     for a in ud.ctx.answers:
         last_by_qid[a.question_id] = a
@@ -202,17 +129,9 @@ def reconstruct_answers(ud: InterviewUserdata) -> int:
     return added
 
 
-# --- adaptive difficulty (pure, livekit-free, deterministic) -----------------
-
-
 @dataclass(frozen=True)
 class DifficultySignal:
-    """An advisory read of how the candidate is doing in the *current* section.
-
-    Fully derived from the plan + cursor + answer log; never mutates anything.
-    ``recommendation`` is the directional hint; ``rationale`` is a short, lean
-    string suitable for handing to the live model.
-    """
+    """An advisory read of how the candidate is doing in the *current* section."""
 
     recommendation: Recommendation
     section: Section | None
@@ -236,19 +155,7 @@ def _word_count(text: str) -> int:
 
 
 def evaluate_difficulty(ud: InterviewUserdata) -> DifficultySignal:
-    """Recommend a difficulty move for the current section. PURE + deterministic.
-
-    Reads only ``ud.ctx.plan.questions``, ``ud.ctx.cursor`` and ``ud.ctx.answers``
-    — it NEVER touches the cursor or appends anything. The heuristic looks at the
-    answers already given within the *current* section and compares their average
-    substance (word count) against fixed thresholds:
-
-    * past the end, or in the terminal ``wrap`` section  -> ``"wrap"``
-    * no answers in the section yet                      -> ``"advance"`` (neutral)
-    * thin answers                                       -> ``"easier"``
-    * rich answers with a higher difficulty rung left    -> ``"harder"``
-    * otherwise (section solidly covered / maxed out)    -> ``"advance"``
-    """
+    """Recommend difficulty from recent answers without advancing the cursor."""
     section = current_section(ud)
     if section is None or section == "wrap":
         return DifficultySignal(
@@ -278,7 +185,6 @@ def evaluate_difficulty(ud: InterviewUserdata) -> DifficultySignal:
     current_difficulty = current.difficulty if current is not None else 0
 
     if answered_in_section == 0:
-        # No evidence yet this section; keep the interview on plan.
         return DifficultySignal(
             recommendation="advance",
             section=section,
@@ -331,12 +237,7 @@ def difficulty_hint(ud: InterviewUserdata) -> str:
 
 
 def compact_summary(ud: InterviewUserdata) -> str:
-    """A short candidate summary string for the lean live prompt.
-
-    Combines the role/level being interviewed for with the precomputed 120-word
-    candidate summary. Intentionally compact: the live prompt injects ONLY this
-    plus the current question and recent turns — never the whole CV/JD/company.
-    """
+    """A short candidate summary string for the lean live prompt."""
     cand = ud.ctx.candidate
     job = ud.ctx.job
     role = f"{job.title} ({job.seniority}) at {job.company_name}"
@@ -345,24 +246,3 @@ def compact_summary(ud: InterviewUserdata) -> str:
         f"Interviewing for: {role}. "
         f"{cand.summary_120w}"
     )
-
-
-def weak_areas_summary(scorecard: ScoreCard | None) -> str:
-    """A short, spoken-coach-friendly summary of the candidate's weak areas.
-
-    Pure + livekit-free (testable) so the coach worker can inject a lean context
-    line into the live coach prompt. Returns an encouraging fallback when the
-    session has not been scored yet, or has no flagged weaknesses.
-    """
-    if scorecard is None:
-        return (
-            "No scorecard yet for this session. Ask the candidate which area they "
-            "want to work on and coach from there."
-        )
-    weak = list(scorecard.weak_competencies)
-    if not weak:
-        return (
-            "No specific weak areas from the last interview. Reinforce strengths "
-            "and run a quick refresher on the candidate's chosen topic."
-        )
-    return "Focus areas from the last interview (weakest first): " + ", ".join(weak) + "."

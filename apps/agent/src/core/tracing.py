@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import functools
 import json
 import os
 import threading
@@ -20,9 +19,7 @@ from .logging import get_logger
 
 log = get_logger(__name__)
 
-# --- configuration (overrides win over env, env wins over defaults) ----------
 
-_overrides: dict[str, Any] = {}
 _write_lock = threading.Lock()
 
 
@@ -33,51 +30,16 @@ def _env_flag(name: str, default: bool) -> bool:
     return raw.strip().lower() not in {"0", "false", "no", "off", ""}
 
 
-def init_tracing(
-    *,
-    enabled: bool | None = None,
-    trace_dir: str | Path | None = None,
-    include_prompts: bool | None = None,
-) -> None:
-    """Configure local tracing."""
-    try:
-        if enabled is not None:
-            _overrides["enabled"] = bool(enabled)
-        if trace_dir is not None:
-            _overrides["dir"] = str(trace_dir)
-        if include_prompts is not None:
-            _overrides["include_prompts"] = bool(include_prompts)
-    except Exception as exc:  # noqa: BLE001 - tracing config must never break boot
-        log.warning("tracing init failed (%s); continuing without tracing", exc)
-
-
-def reset_tracing() -> None:
-    """Clear programmatic tracing overrides."""
-    _overrides.clear()
-    _current_trace.set(None)
-    _span_stack.set(())
-
-
 def is_enabled() -> bool:
-    if "enabled" in _overrides:
-        return bool(_overrides["enabled"])
     return _env_flag("TRACE_ENABLED", True)
 
 
 def trace_dir() -> Path:
-    raw = _overrides.get("dir") or os.environ.get(
-        "TRACE_DIR") or ".intervona/traces"
-    return Path(raw)
+    return Path(os.environ.get("TRACE_DIR") or ".intervona/traces")
 
 
 def _include_prompts() -> bool:
-    if "include_prompts" in _overrides:
-        return bool(_overrides["include_prompts"])
     return _env_flag("TRACE_INCLUDE_PROMPTS", False)
-
-
-# --- trace / span context -----------------------------------------------------
-_BORING_ATTRS = {"session_id"}
 
 
 @dataclass
@@ -102,16 +64,6 @@ _current_trace: ContextVar[_TraceInfo |
                            None] = ContextVar("di_trace", default=None)
 _span_stack: ContextVar[tuple[_SpanInfo, ...]
                         ] = ContextVar("di_spans", default=())
-
-
-def current_trace_id() -> str | None:
-    t = _current_trace.get()
-    return t.trace_id if t is not None else None
-
-
-def current_session_id() -> str | None:
-    t = _current_trace.get()
-    return t.session_id if t is not None else None
 
 
 def _utc_now() -> str:
@@ -146,17 +98,13 @@ def _append_event(event: dict[str, Any], *, directory: Path | None = None) -> No
 def start_trace(
     name: str, *, session_id: str | None = None, metadata: dict[str, Any] | None = None
 ) -> Iterator[str]:
-    """Open a trace; yields its id. Nested traces reuse the outer one.
-
-    When disabled this yields a throwaway id and writes nothing, so call
-    sites need no ``is_enabled()`` guards of their own.
-    """
+    """Open a trace, reusing an active trace for nested work."""
     if not is_enabled():
         yield "tr_disabled"
         return
     outer = _current_trace.get()
     if outer is not None:
-        # Nested: attribute work to the outer trace instead of fragmenting.
+        # Nested traces reuse the outer trace.
         yield outer.trace_id
         return
     trace_id = _new_trace_id()
@@ -201,21 +149,14 @@ def start_trace(
         try:
             _current_trace.reset(token)
         except ValueError:
-            # A LiveKit job opens its trace in the entrypoint task but runs
-            # shutdown callbacks in a separate asyncio Context. ContextVar
-            # tokens may only be reset in the Context that created them, so a
-            # cross-context close would otherwise raise here *after* writing
-            # trace_end and abort the caller's shutdown work. Clear only when
-            # this Context inherited the same trace; never disturb an unrelated
-            # trace that may already be active in the closing Context.
+            # LiveKit may close a trace from another task, where its ContextVar token cannot reset.
             if _current_trace.get() is info:
                 _current_trace.set(outer)
 
 
 @contextlib.contextmanager
 def start_span(name: str, **attrs: Any) -> Iterator[str]:
-    """Open a span in the current trace (auto-starts an ``auto`` trace when
-    none is active). Yields the span id; writes nothing when disabled."""
+    """Open a span, creating a trace if necessary."""
     if not is_enabled():
         yield "sp_disabled"
         return
@@ -335,32 +276,8 @@ def record_llm_call(
         pass
 
 
-def traced(name: str | None = None):
-    """Decorator for async pipeline functions: run inside a named span."""
-
-    def deco(fn):
-        span_name = name or f"{fn.__module__}.{fn.__qualname__}"
-
-        @functools.wraps(fn)
-        async def wrapper(*args: Any, **kwargs: Any) -> Any:
-            with start_span(span_name):
-                return await fn(*args, **kwargs)
-
-        return wrapper
-
-    return deco
-
-
-# --- LLM wrapper --------------------------------------------------------------
-
-
 class TracedLLM:
-    """An :class:`LLMAdapter` decorator that records timing + outcome per call.
-
-    Wraps whatever adapter ``get_llm`` returned (mock included — mock calls
-    show up as near-zero-latency spans, which keeps traces complete offline).
-    Full prompt text is never stored unless ``TRACE_INCLUDE_PROMPTS=1``.
-    """
+    """Record model timing and outcomes without logging prompts by default."""
 
     def __init__(self, inner: Any, *, provider: str = "") -> None:
         self._inner = inner
@@ -436,22 +353,6 @@ class TracedLLM:
             return result
 
 
-# --- reading traces back (CLI + API share these) ------------------------------
-
-
-@dataclass
-class TraceSummary:
-    trace_id: str
-    name: str
-    session_id: str | None
-    started_at: str
-    duration_ms: float | None
-    spans: int
-    llm_calls: int
-    errors: int
-    status: str
-
-
 def _iter_events(trace_id: str, *, directory: Path | None = None) -> Iterator[dict[str, Any]]:
     path = _trace_path(trace_id, directory=directory)
     if not path.exists():
@@ -502,7 +403,6 @@ def read_trace(trace_id: str, *, directory: Path | None = None) -> dict[str, Any
             if sid in spans:
                 key = "llm_calls" if ev["type"] == "llm_call" else "events"
                 spans[sid][key].append(ev)
-    # Nest into a tree for the viewer.
     children: dict[str | None, list[dict[str, Any]]] = {}
     for sid in order:
         children.setdefault(spans[sid]["parent_id"], []).append(spans[sid])
@@ -573,7 +473,6 @@ def list_traces(
         header = summarize_events(path.stem, events)
         if session_id and header["session_id"] != session_id:
             continue
-        # list stays offline-cheap; detail resolves it
         out.append(header)
         if len(out) >= max(1, limit):
             break
@@ -583,16 +482,11 @@ def list_traces(
 __all__ = [
     "TracedLLM",
     "add_event",
-    "current_session_id",
-    "current_trace_id",
-    "init_tracing",
     "is_enabled",
     "list_traces",
     "read_trace",
     "record_llm_call",
-    "reset_tracing",
     "start_span",
     "start_trace",
     "trace_dir",
-    "traced",
 ]

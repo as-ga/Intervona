@@ -1,12 +1,4 @@
-"""Trace viewer routes: easy tracking of agent work over HTTP.
-
-``GET /api/traces`` lists recent traces (newest first, optional
-``?session_id=`` + ``?limit=``); ``GET /api/traces/{trace_id}`` returns the
-full nested detail for one trace. Both read the local JSONL store written by
-:mod:`core.tracing` — no keys, no extra deps. Read-only and unguarded (same
-posture as the session GET); trace events hold timings/metadata and prompt
-text only when ``TRACE_INCLUDE_PROMPTS=1``.
-"""
+"""Read local JSONL traces through the API."""
 
 from __future__ import annotations
 

@@ -19,8 +19,7 @@ log = get_logger(__name__)
 
 __all__ = ["verify_scores"]
 
-# Only scores in these bands are worth a second, adversarial look; strong/solid
-# scores are left untouched.
+# Verify weak and borderline scores.
 _VERIFY_LEVELS = frozenset({"weak", "developing"})
 
 
@@ -53,20 +52,10 @@ async def verify_scores(
     comp_scores: list[CompetencyScore],
     deps: Deps,
 ) -> list[CompetencyScore]:
-    """Adversarially re-check low/borderline scores; return a refined, same-shape list.
-
-    The output is one-to-one and order-preserving with ``comp_scores``. Strong and
-    solid scores pass through unchanged; for weak/developing ones the LLM is asked
-    whether the score is justified, and if not its clamped ``adjusted_score`` is
-    used. Every returned ``level`` is re-derived from the final score. Any guarded
-    failure keeps the original score object.
-    """
+    """Recheck weak and borderline scores against the transcript."""
     timeout = deps.settings.score_verifier_timeout_sec
 
-    # Ground each check in what the candidate ACTUALLY said: map competency ->
-    # the transcripts of the answers to questions targeting it (capped so the
-    # excerpt stays prompt-sized). Auditing only the first pass's own evidence
-    # summary would be circular.
+    # Use the original transcript to verify the evaluator’s evidence.
     answers_by_qid = {a.question_id: a for a in ctx.answers}
     transcript_by_competency: dict[str, str] = {}
     for q in ctx.plan.questions:
@@ -95,7 +84,6 @@ async def verify_scores(
             timeout=timeout,
         )
         if verdict is None or verdict.justified:
-            # Failure or "score stands": keep the original untouched.
             verified.append(cs)
             continue
 

@@ -1,10 +1,4 @@
-"""Pydantic v2 mirror of packages/shared (the Zod source of truth).
-
-Every wire field is snake_case and must stay field-identical with the TypeScript
-contracts in packages/shared/src. Datetimes are plain ISO-8601 UTC strings
-(e.g. "2026-06-08T09:00:00Z"), NOT datetime objects. The MODELS registry at the
-bottom mirrors the SCHEMAS registry in packages/shared/src/registry.ts.
-"""
+"""Pydantic models for the shared TypeScript wire contracts."""
 
 from __future__ import annotations
 
@@ -46,9 +40,6 @@ LocalizedText = Annotated[
 ]
 
 
-# --- candidate ---------------------------------------------------------------
-
-
 class Project(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
@@ -79,9 +70,6 @@ class CandidateProfile(BaseModel):
     links: list[str] = Field(default_factory=list)
 
 
-# --- job ---------------------------------------------------------------------
-
-
 class JobSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str
@@ -93,9 +81,6 @@ class JobSpec(BaseModel):
     responsibilities: list[str]
     tech_stack: list[str]
     raw_text: str
-
-
-# --- company -----------------------------------------------------------------
 
 
 class Citation(BaseModel):
@@ -117,9 +102,6 @@ class CompanyIntel(BaseModel):
     citations: list[Citation]
 
 
-# --- gap ---------------------------------------------------------------------
-
-
 class GapAnalysis(BaseModel):
     model_config = ConfigDict(extra="forbid")
     strengths: list[str]
@@ -128,9 +110,6 @@ class GapAnalysis(BaseModel):
     matched_skills: list[str]
     missing_skills: list[str]
     summary: str
-
-
-# --- question ----------------------------------------------------------------
 
 
 class RubricItem(BaseModel):
@@ -165,9 +144,6 @@ class QuestionPlan(BaseModel):
     language_mode: LanguageMode
 
 
-# --- answer ------------------------------------------------------------------
-
-
 class AnswerRecord(BaseModel):
     model_config = ConfigDict(extra="forbid")
     question_id: str
@@ -176,9 +152,6 @@ class AnswerRecord(BaseModel):
     ended_at: str
     duration_sec: float | None = None
     followups_asked: list[str] = Field(default_factory=list)
-
-
-# --- score -------------------------------------------------------------------
 
 
 class CompetencyScore(BaseModel):
@@ -216,15 +189,8 @@ class ScoreCard(BaseModel):
     next_steps: list[str]
     language_report: LanguageReport
     summary: str
-    # Fraction of planned questions actually answered (0.0-1.0). Lets consumers
-    # distinguish a low score caused by a short/aborted interview from genuinely
-    # weak answers; unanswered questions are excluded from overall_score and
-    # weak_competencies. Defaults to 1.0 for backward compatibility with
-    # scorecards persisted before this field existed.
+    # Overall score excludes unanswered questions. The default supports older reports.
     coverage_pct: float = 1.0
-
-
-# --- coach (WP-4 study coach) ------------------------------------------------
 
 
 MasteryState = Literal["unseen", "learning", "shaky", "mastered"]
@@ -261,9 +227,6 @@ class CoachReply(BaseModel):
     follow_ups: list[str]
 
 
-# --- interview context -------------------------------------------------------
-
-
 class InterviewContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
     session_id: str
@@ -275,9 +238,6 @@ class InterviewContext(BaseModel):
     cursor: int = 0
     answers: list[AnswerRecord] = Field(default_factory=list)
     scorecard: ScoreCard | None = None
-
-
-# --- room --------------------------------------------------------------------
 
 
 class TokenRequest(BaseModel):
@@ -299,9 +259,6 @@ class RoomMetadata(BaseModel):
     session_id: str
 
 
-# --- api ---------------------------------------------------------------------
-
-
 class PrepRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     cv_url: str
@@ -309,7 +266,6 @@ class PrepRequest(BaseModel):
     company: str
     practice_focus: str | None = Field(default=None, max_length=200)
     language_mode: LanguageMode
-    # Optional owner id retained for API compatibility.
     user_id: str | None = None
 
 
@@ -331,8 +287,6 @@ class ScoreResponse(BaseModel):
 
 class KbIngestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    # Knowledge-store PARTITION key (the session_id in the OSS auth-free flow),
-    # NOT a user id. Mirrors api.ts.
     store_key: str
     files: list[str]
 
@@ -344,7 +298,6 @@ class KbIngestResponse(BaseModel):
 
 class KbQueryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    # Knowledge-store partition key (the session_id in the OSS flow). Mirrors api.ts.
     store_key: str
     query: str
     lang: Language
@@ -355,8 +308,6 @@ class KbQueryResponse(BaseModel):
     answer: str
     citations: list[Citation]
 
-
-# --- registry (mirrors packages/shared/src/registry.ts SCHEMAS) --------------
 
 MODELS: dict[str, type[BaseModel]] = {
     "Project": Project,

@@ -1,10 +1,4 @@
-"""Adapter protocols and shared adapter types.
-
-Every external provider is hidden behind one of these ``Protocol``s. The default
-implementations (see ``mock.py``) are deterministic and require no network, so
-the whole stack builds and tests green with zero API keys / SDKs installed.
-STT and TTS adapters are added by WP-5 (the live voice loop).
-"""
+"""Provider adapter interfaces."""
 
 from __future__ import annotations
 
@@ -37,10 +31,3 @@ class SearchAdapter(Protocol):
     async def search(
         self, query: str, *, lang: str = "en", max_results: int = 6
     ) -> list[SearchResult]: ...
-
-
-@runtime_checkable
-class EmbeddingsAdapter(Protocol):
-    """Text embeddings for the knowledge layer."""
-
-    async def embed(self, texts: list[str]) -> list[list[float]]: ...

@@ -1,8 +1,4 @@
-"""Search adapter factory + real adapters (lazy-imported SDKs).
-
-``get_search(settings)`` returns :class:`MockSearch` unless a search provider is
-selected *and* its key is present; otherwise it logs and falls back to the mock.
-"""
+"""Search adapter factory + real adapters (lazy-imported SDKs)."""
 
 from __future__ import annotations
 
