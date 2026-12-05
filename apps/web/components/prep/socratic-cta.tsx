@@ -1,15 +1,10 @@
 import Link from "next/link";
 import { Mic, ArrowRight } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { buttonClasses } from "@/components/ui/button";
 import { Eyebrow } from "@/components/ui/eyebrow";
 
-/**
- * Voice Socratic mode entry point. Reuses the live interview voice loop
- * (LiveKit STT→LLM→TTS) but in a teaching posture: the coach asks leading
- * questions instead of grading. Links to the coach room (placeholder target).
- */
-export function SocraticCta() {
+export function SocraticCta({ sessionId }: { sessionId: string | null }) {
   return (
     <Card className="bg-ink text-white">
       <CardContent className="flex flex-col gap-5 py-6 md:flex-row md:items-center md:justify-between">
@@ -26,26 +21,25 @@ export function SocraticCta() {
               Talk it through, out loud
             </h3>
             <p className="mt-1 max-w-xl text-[14px] leading-relaxed text-white/70">
-              Instead of grading you, the coach asks leading questions until the
-              idea clicks — spoken, hands-free. It reuses the same real-time
-              voice pipeline as your interviews, so it feels exactly like the
-              room.
+              {sessionId
+                ? "Work through a topic from your report with short questions and spoken hints."
+                : "Finish an interview to practice topics from your report with the voice coach."}
             </p>
           </div>
         </div>
 
-        <Link
-          href="/interview/coach?mode=socratic"
-          className="no-underline md:shrink-0"
-        >
-          <Button
-            variant="out"
-            className="border-white/30 bg-white/0 text-white hover:border-white hover:bg-white/10"
+        {sessionId && (
+          <Link
+            href={`/interview/${encodeURIComponent(sessionId)}?mode=socratic`}
+            className={buttonClasses({
+              variant: "out",
+              className: "shrink-0 border-white/30 text-white hover:bg-white/10",
+            })}
           >
             Start Socratic session
             <ArrowRight className="h-4 w-4" aria-hidden />
-          </Button>
-        </Link>
+          </Link>
+        )}
       </CardContent>
     </Card>
   );

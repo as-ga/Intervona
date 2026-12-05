@@ -15,10 +15,12 @@ import { SAMPLE_STUDY_PLAN, type StudyModule } from "@/lib/sample-mastery";
 export function StudyPlan({
   modules = SAMPLE_STUDY_PLAN,
   weakAreas,
+  sessionId,
 }: {
   modules?: StudyModule[];
   /** Weak competencies from the last interview, for the header tie-in. */
   weakAreas?: string[];
+  sessionId?: string | null;
 }) {
   const totalMin = modules.reduce((sum, m) => sum + m.est_min, 0);
   const gaps = weakAreas?.length ? weakAreas : ["your weak areas"];
@@ -41,7 +43,9 @@ export function StudyPlan({
               <span className="text-ink-soft">{gaps.join(", ")}</span>
             </>
           ) : null}
-          . {modules.length} modules · about {totalMin} min.
+          . {modules.length
+            ? `${modules.length} modules · about ${totalMin} min.`
+            : "Your study plan has no modules to show."}
         </p>
       </header>
 
@@ -78,7 +82,7 @@ export function StudyPlan({
 
                 <div className="flex shrink-0 flex-wrap gap-2">
                   <Link
-                    href={`/prep?module=${m.id}`}
+                    href={`/prep?${new URLSearchParams({ module: m.id, ...(sessionId ? { session: sessionId } : {}) })}#study-chat`}
                     className={buttonClasses({ size: "sm" })}
                     aria-label={`Start module: ${m.title}`}
                   >

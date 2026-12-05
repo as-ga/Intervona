@@ -37,8 +37,7 @@ type Step = { key: string; label: string };
 // block obviously-empty / garbage-short submits with a helpful nudge.
 const MIN_JD_CHARS = 40;
 const MIN_CV_CHARS = 30;
-// Max CV file size. Matches the /api/upload ceiling; also keeps the no-R2
-// data-URL fallback (base64 is ~+33%) under the Next server-action body limit.
+// Max CV file size. Matches the /api/upload ceiling.
 const MAX_CV_BYTES = 10 * 1024 * 1024;
 
 // One-click sample inputs for fast testing / demos. Each is a matched CV + JD +
@@ -68,7 +67,7 @@ const SAMPLES = [
   },
 ] as const;
 
-export function SetupForm({ r2Configured }: { r2Configured: boolean }) {
+export function SetupForm({ practiceFocus = "" }: { practiceFocus?: string }) {
   const router = useRouter();
   const messages = useMessages();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -134,30 +133,21 @@ export function SetupForm({ r2Configured }: { r2Configured: boolean }) {
     if (dropped) setFile(dropped);
   }, []);
 
-  /**
-   * Read a file as a base64 `data:` URL of its RAW bytes (no R2 configured).
-   * The agent base64-decodes this and parses the real document (PDF/DOCX) —
-   * unlike `file.text()`, which mangles binary formats into garbage.
-   */
-  function fileToDataUrl(f: File): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = () =>
-        reject(reader.error ?? new Error("Could not read file."));
-      reader.readAsDataURL(f);
-    });
-  }
-
-  /** Upload the chosen file to R2 (presign → PUT) and return its public URL. */
-  async function uploadToR2(f: File): Promise<string> {
+  async function uploadCv(file: File): Promise<string> {
+    const extension = file.name.split(".").at(-1)?.toLowerCase();
+    const contentType = {
+      pdf: "application/pdf",
+      docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      txt: "text/plain",
+      md: "text/markdown",
+    }[extension ?? ""] || file.type;
     const res = await fetch("/api/upload", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        filename: f.name,
-        content_type: f.type || "application/octet-stream",
-        size: f.size,
+        filename: file.name,
+        content_type: contentType,
+        size: file.size,
       }),
     });
     if (!res.ok) throw new Error("Upload could not be prepared.");
@@ -167,8 +157,8 @@ export function SetupForm({ r2Configured }: { r2Configured: boolean }) {
     };
     const put = await fetch(uploadUrl, {
       method: "PUT",
-      headers: { "content-type": f.type || "application/octet-stream" },
-      body: f,
+      headers: { "content-type": contentType },
+      body: file,
     });
     if (!put.ok) throw new Error("File upload failed.");
     return publicUrl;
@@ -190,22 +180,7 @@ export function SetupForm({ r2Configured }: { r2Configured: boolean }) {
     setActiveStep(0);
 
     try {
-      // CV resolution: upload only when a file is chosen AND R2 is configured.
-      // Otherwise pass the pasted text directly as cv_url — the prep pipeline
-      // treats a non-URL cv_url as the document itself (offline-friendly).
-      let cv_url: string;
-      if (file && r2Configured) {
-        cv_url = await uploadToR2(file);
-      } else if (cvText.trim()) {
-        cv_url = cvText.trim();
-      } else if (file) {
-        // File chosen but no storage — send the RAW bytes as a base64 data URL
-        // so the agent can parse the real document (NOT file.text(), which
-        // turns a PDF/DOCX into binary garbage).
-        cv_url = await fileToDataUrl(file);
-      } else {
-        cv_url = "";
-      }
+      const cv_url = file ? await uploadCv(file) : cvText.trim();
 
       setActiveStep(1);
       const language_mode: LanguageMode = { primary, mixed };
@@ -213,6 +188,7 @@ export function SetupForm({ r2Configured }: { r2Configured: boolean }) {
         cv_url,
         jd_text: jdText.trim(),
         company: company.trim(),
+        practice_focus: practiceFocus || undefined,
         language_mode,
       });
 
@@ -295,6 +271,11 @@ export function SetupForm({ r2Configured }: { r2Configured: boolean }) {
 
   return (
     <form onSubmit={onSubmit} className="grid gap-5 lg:grid-cols-2">
+      {practiceFocus && (
+        <p className="rounded-xl bg-accent-soft px-4 py-3 text-sm text-ink lg:col-span-2">
+          Practice focus · {practiceFocus}
+        </p>
+      )}
       <div className="lg:col-span-2">
         <h2 className="serif text-3xl text-ink">
           {t(messages, "setup.title")}

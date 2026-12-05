@@ -23,33 +23,20 @@ const SUGGESTIONS = [
   "How do I show leadership beyond my team?",
 ];
 
-/**
- * Grounded coach chat. The user asks; we call `askCoach` (which proxies to the
- * agent's Study Coach or a mock), then render the answer with citation chips
- * that link out. When a `sessionId` is provided (the prep page passes the linked
- * interview's id via `?session=`), retrieval is scoped to THAT session's
- * knowledge store — the same key the prep pipeline ingested the CV/JD/company
- * intel under — so answers are grounded in the candidate's own materials.
- * The thinking state is deliberately "RAG-delay friendly" — it names the phase
- * (retrieving → grounding) so a multi-second retrieval feels intentional, not
- * stalled.
- */
-export function GroundedChat({ sessionId }: { sessionId?: string | null }) {
+/** Sends study questions to the coach with optional interview context. */
+export function GroundedChat({
+  sessionId,
+  initialQuestion = "",
+}: {
+  sessionId?: string | null;
+  initialQuestion?: string;
+}) {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(initialQuestion);
   const [loading, setLoading] = useState(false);
-  const [phase, setPhase] = useState<"retrieving" | "grounding">("retrieving");
   const scrollRef = useRef<HTMLDivElement>(null);
   // Answer in the user's chosen language, not always English.
   const locale = useLocale();
-
-  // Cycle the thinking label so a slow retrieval reads as progress.
-  useEffect(() => {
-    if (!loading) return;
-    setPhase("retrieving");
-    const t = setTimeout(() => setPhase("grounding"), 900);
-    return () => clearTimeout(t);
-  }, [loading]);
 
   // Keep the latest turn in view.
   useEffect(() => {
@@ -193,9 +180,7 @@ export function GroundedChat({ sessionId }: { sessionId?: string | null }) {
             <div className="inline-flex items-center gap-2.5 rounded-card border border-line bg-paper px-4 py-3 text-[13px] text-muted">
               <Spinner label="Thinking" />
               <span>
-                {phase === "retrieving"
-                  ? "Retrieving from your knowledge base…"
-                  : "Grounding the answer in sources…"}
+                Preparing a reply…
               </span>
             </div>
           </div>

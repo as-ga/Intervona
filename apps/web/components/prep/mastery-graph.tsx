@@ -123,14 +123,16 @@ export function MasteryGraphView({
           Mastery graph
         </h2>
         <p className="mt-1 text-[14px] leading-relaxed text-muted">
-          Competencies and their prerequisites, colored by where you stand.
+          {edges.length > 0
+            ? "Competencies and their prerequisites, colored by mastery."
+            : "Competencies assessed in your interview, colored by mastery."}
         </p>
       </header>
 
       <div
         className="h-[420px] w-full overflow-hidden rounded-card border border-line bg-panel"
         role="img"
-        aria-label="Prerequisite graph of competencies colored by mastery state"
+        aria-label="Competencies colored by mastery state"
       >
         <ReactFlow
           nodes={nodes}
