@@ -7,6 +7,7 @@ export const PrepRequestSchema = z.object({
   cv_url: z.string(),
   jd_text: z.string(),
   company: z.string(),
+  practice_focus: z.string().max(200).optional(),
   language_mode: LanguageModeSchema,
   // Owning user (Supabase auth uid). Optional so the offline/dev path (no auth)
   // still validates; when present the agent stamps it on the `sessions` row so

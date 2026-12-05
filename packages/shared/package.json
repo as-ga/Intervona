@@ -21,7 +21,7 @@
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit",
-    "gen:schema": "tsx scripts/gen-schema.mts"
+    "gen:schema": "node --import tsx scripts/gen-schema.mts"
   },
   "dependencies": {
     "zod": "^4.4.3"
